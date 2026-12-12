@@ -41,6 +41,13 @@ const {
   recordExitExam,
   listExitExamRecords,
 } = require('../controllers/exitExam.controller');
+const { getStudentDeficiencies, listDeficiencyReports } = require('../controllers/deficiency.controller');
+const {
+  listLateRegistrationRequests,
+  reviewLateRegistrationRequest,
+  listCourseChangeRequests,
+  reviewCourseChangeRequest,
+} = require('../controllers/registrationRequest.controller');
 const { authenticateToken: protect, authorizeRoles } = require('../middleware/auth.middleware');
 const { allowRoles } = require('../middleware/role.middleware');
 const {
@@ -106,10 +113,22 @@ router.put('/warnings/:id/resolve', requireRegistrarPermission('students.progres
 router.get('/exit-exams', requireRegistrarPermission('students.view'), listExitExamRecords);
 router.post('/exit-exams', requireRegistrarPermission('students.progress'), recordExitExam);
 
+// Deficiencies (read-only academic reports)
+router.get('/deficiencies', requireRegistrarPermission('students.view'), listDeficiencyReports);
+
+// Late registration requests
+router.get('/late-registration-requests', requireRegistrarPermission('registrations.view'), listLateRegistrationRequests);
+router.put('/late-registration-requests/:id/review', requireRegistrarPermission('registrations.approve'), reviewLateRegistrationRequest);
+
+// Course add/drop requests
+router.get('/course-change-requests', requireRegistrarPermission('registrations.view'), listCourseChangeRequests);
+router.put('/course-change-requests/:id/review', requireRegistrarPermission('registrations.approve'), reviewCourseChangeRequest);
+
 // Lifecycle management (parameterized — must be after static routes above)
 router.post('/students/:studentId/progress', requireRegistrarPermission('students.progress'), progressStudentHandler);
 router.post('/students/:studentId/graduate', requireRegistrarPermission('students.graduate'), graduateStudentHandler);
 router.get('/students/:studentId/graduation-check', requireRegistrarPermission('students.view'), checkGraduationHandler);
+router.get('/students/:studentId/deficiencies', requireRegistrarPermission('students.view'), getStudentDeficiencies);
 router.get('/students/:studentId/academic-record/document', requireRegistrarPermission('documents.download'), downloadStudentAcademicRecordDocument);
 router.get('/students/:studentId/transcript/document', requireRegistrarPermission('documents.download'), downloadStudentTranscriptDocument);
 

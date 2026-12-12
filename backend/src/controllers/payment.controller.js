@@ -273,8 +273,10 @@ const initiatePayment = async (req, res) => {
     const student = await prisma.student.findUnique({ where: { userId }, include: { program: true } });
     if (!student) return res.status(404).json({ success: false, message: 'Student profile not found' });
 
-    const feeStructure = await prisma.feeStructure.findUnique({
-      where: { programId_semesterId: { programId: student.programId, semesterId } },
+    const feeStructure = await prisma.feeStructure.findFirst({
+      where: { programId: student.programId, semesterId, studyMode: student.studyMode || 'REGULAR' },
+    }) || await prisma.feeStructure.findFirst({
+      where: { programId: student.programId, semesterId },
     });
     if (!feeStructure) return res.status(404).json({ success: false, message: 'No fee structure found for your program this semester' });
 
@@ -678,8 +680,10 @@ const generateInvoices = async (req, res) => {
         }
 
         // Look up FeeStructure for student's program + semester — Requirement 6.3, 6.4
-        const feeStructure = await prisma.feeStructure.findUnique({
-          where: { programId_semesterId: { programId: student.programId, semesterId } },
+        const feeStructure = await prisma.feeStructure.findFirst({
+          where: { programId: student.programId, semesterId, studyMode: student.studyMode || 'REGULAR' },
+        }) || await prisma.feeStructure.findFirst({
+          where: { programId: student.programId, semesterId },
         });
         if (!feeStructure) {
           skipped.push({ studentId: student.studentId, reason: 'no_fee_structure' });

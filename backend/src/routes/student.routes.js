@@ -14,6 +14,13 @@ const {
 } = require('../controllers/document.controller');
 const { getMyWarnings, acknowledgeWarning } = require('../controllers/warning.controller');
 const { getMyExitExamStatus } = require('../controllers/exitExam.controller');
+const { getMyDeficiencies } = require('../controllers/deficiency.controller');
+const {
+  createLateRegistrationRequest,
+  listMyLateRegistrationRequests,
+  createCourseChangeRequest,
+  listMyCourseChangeRequests,
+} = require('../controllers/registrationRequest.controller');
 
 const STUDENT_UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads', 'students');
 if (!fs.existsSync(STUDENT_UPLOADS_DIR)) {
@@ -53,6 +60,11 @@ router.get('/transcript/document', authenticateToken, authorizeRoles('STUDENT'),
 router.get('/warnings', authenticateToken, authorizeRoles('STUDENT'), getMyWarnings);
 router.put('/warnings/:id/acknowledge', authenticateToken, authorizeRoles('STUDENT'), acknowledgeWarning);
 router.get('/exit-exam', authenticateToken, authorizeRoles('STUDENT'), getMyExitExamStatus);
+router.get('/deficiencies', authenticateToken, authorizeRoles('STUDENT'), getMyDeficiencies);
+router.post('/late-registration-requests', authenticateToken, authorizeRoles('STUDENT'), createLateRegistrationRequest);
+router.get('/late-registration-requests', authenticateToken, authorizeRoles('STUDENT'), listMyLateRegistrationRequests);
+router.post('/course-change-requests', authenticateToken, authorizeRoles('STUDENT'), createCourseChangeRequest);
+router.get('/course-change-requests', authenticateToken, authorizeRoles('STUDENT'), listMyCourseChangeRequests);
 router.get('/assignments', authenticateToken, authorizeRoles('STUDENT'), async (req, res) => {
   // Proxy to assignment controller logic
   const { getMyAssignments } = require('../controllers/assignment.controller');

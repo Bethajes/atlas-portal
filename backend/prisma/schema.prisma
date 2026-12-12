@@ -31,6 +31,8 @@ model AcademicSemester {
   sections             Section[]              // NEW: Sections in this semester
   student              Student[]
   academicWarnings     AcademicWarning[]
+  lateRegistrationRequests LateRegistrationRequest[]
+  courseChangeRequests CourseChangeRequest[]
 
   @@unique([type, year])
 }
@@ -119,6 +121,7 @@ model Course {
   programCourse                                                  ProgramCourse[]
   registrationCourse                                             RegistrationCourse[]
   sections                                                       Section[]
+  courseChangeRequests                                           CourseChangeRequest[]
 }
 
 model CoursePrerequisites {
@@ -171,6 +174,7 @@ model FeeStructure {
   id               String           @id @default(uuid())
   programId        String
   semesterId       String
+  studyMode        StudyMode        @default(REGULAR)
   tuitionFee       Float
   registrationFee  Float            @default(500)
   libraryFee       Float            @default(200)
@@ -185,7 +189,7 @@ model FeeStructure {
   academicSemester AcademicSemester @relation(fields: [semesterId], references: [id])
   invoice          Invoice[]
 
-  @@unique([programId, semesterId])
+  @@unique([programId, semesterId, studyMode])
 }
 
 model Grade {
@@ -401,6 +405,7 @@ model Student {
   photoUrl             String?
   profileCompleted     Boolean                @default(false)
   academicLevel        AcademicLevel          @default(FRESHMAN)
+  studyMode            StudyMode              @default(REGULAR)
   graduatedAt          DateTime?
   enrollment           Enrollment[]
   invoice              Invoice[]
@@ -410,6 +415,8 @@ model Student {
   semesterRegistration SemesterRegistration[]
   academicWarnings     AcademicWarning[]
   exitExamRecords      ExitExamRecord[]
+  lateRegistrationRequests LateRegistrationRequest[]
+  courseChangeRequests CourseChangeRequest[]
   admissionApplication AdmissionApplication?  @relation(fields: [admissionId], references: [id])
   academicSemester     AcademicSemester?      @relation(fields: [currentSemesterId], references: [id])
   department           Department             @relation(fields: [departmentId], references: [id])
@@ -462,6 +469,8 @@ model User {
   warningsIssued     AcademicWarning[]    @relation("WarningIssuedBy")
   exitExamsRecorded  ExitExamRecord[]     @relation("ExitExamRecordedBy")
   integrationLogsTriggered IntegrationLog[] @relation("IntegrationTriggeredBy")
+  reviewedLateRegistrations LateRegistrationRequest[] @relation("LateRegistrationReviewedBy")
+  reviewedCourseChanges CourseChangeRequest[] @relation("CourseChangeReviewedBy")
 
   @@index([institutionalEmail])
   @@index([role])
@@ -562,6 +571,52 @@ model IntegrationLog {
   @@index([action])
   @@index([createdAt])
   @@index([referenceType, referenceId])
+}
+
+model LateRegistrationRequest {
+  id            String        @id @default(uuid())
+  studentId     String
+  semesterId    String
+  reason        String
+  status        RequestStatus @default(PENDING)
+  lateFeeAmount Float         @default(0)
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNote    String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  student       Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  semester      AcademicSemester @relation(fields: [semesterId], references: [id])
+  reviewedBy    User?         @relation("LateRegistrationReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, semesterId])
+  @@index([studentId])
+  @@index([semesterId])
+  @@index([status])
+}
+
+model CourseChangeRequest {
+  id           String           @id @default(uuid())
+  studentId    String
+  semesterId   String
+  courseId     String
+  sectionId    String?
+  type         CourseChangeType
+  reason       String
+  status       RequestStatus    @default(PENDING)
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  student      Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  semester     AcademicSemester @relation(fields: [semesterId], references: [id])
+  course       Course           @relation(fields: [courseId], references: [id])
+  reviewedBy   User?            @relation("CourseChangeReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, semesterId])
+  @@index([status])
+  @@index([type])
 }
 
 model AuditLog {
@@ -783,6 +838,23 @@ enum IntegrationStatus {
   SUCCESS
   FAILED
   SKIPPED
+}
+
+enum StudyMode {
+  REGULAR
+  EXTENSION
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum CourseChangeType {
+  ADD
+  DROP
 }
 
 enum SemesterType {

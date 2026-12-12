@@ -91,6 +91,14 @@ const DEFAULT_SETTINGS = {
     value: 0,
     description: 'Outstanding balance (ETB) tolerated before registration is blocked.',
   },
+  'registration.lateFeeAmount': {
+    value: 0,
+    description: 'Late registration fee (ETB) applied when a late registration request is approved.',
+  },
+  'registration.allowLateRegistrationRequests': {
+    value: true,
+    description: 'Allow students to submit late registration requests after the normal window closes.',
+  },
   'academic.progressionMinCredits': {
     value: { 1: 24, 2: 56, 3: 88 },
     description: 'Completed credits required to move from one academic year to the next.',

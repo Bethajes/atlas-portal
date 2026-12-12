@@ -170,9 +170,19 @@ async function validateRegistration({
 
   const registrationState = getRegistrationState(semester);
   if (enforceWindow && registrationState.state !== 'OPEN') {
-    throw new RegistrationError(registrationState.message, 403, {
-      registration: registrationState,
-    });
+    const canCheckLate = registrationState.state === 'CLOSED'
+      && client?.lateRegistrationRequest?.findFirst;
+    const approvedLate = canCheckLate
+      ? await client.lateRegistrationRequest.findFirst({
+          where: { studentId, semesterId: semester.id, status: 'APPROVED' },
+          select: { id: true },
+        })
+      : null;
+    if (!approvedLate) {
+      throw new RegistrationError(registrationState.message, 403, {
+        registration: registrationState,
+      });
+    }
   }
 
   const normalized = normalizeSelections(selections);
