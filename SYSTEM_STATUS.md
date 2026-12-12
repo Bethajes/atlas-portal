@@ -11,7 +11,7 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 76 passing |
+| Backend unit tests (`cd backend && npm test`) | 79 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
@@ -108,7 +108,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 76 `node:test` tests covering admissions helpers, registration
+- Backend: 79 `node:test` tests covering admissions helpers, registration
   validation, approval idempotency, prerequisites, grading boundaries,
   registration windows, promotion, probation, graduation, documents,
   notification ownership/validation, and registrar permissions.
@@ -154,7 +154,18 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
   graduation (existing), registration submitted/approved/rejected (existing),
   and final grades posted through instructor/grade entry.
 - The student portal notification dropdown includes “Mark all read” and only
-  updates local state after the server confirms.
+  updates local state after the server confirms. Admin and registrar dashboards
+  also expose mark-all-read.
+- Per-user preferences (`NotificationPreference`, migration
+  `20261212134000_add_notification_preferences`) control in-app and email
+  delivery: `GET/PUT /api/users/notifications/preferences`, with toggles on the
+  student profile page.
+- When SMTP credentials are configured, notifications also send a best-effort
+  email copy to the user’s institutional address (never blocks the main flow).
+- Applicant emails: application received confirmations and non-acceptance
+  decisions (rejected/waitlisted/documents pending/under review) are emailed.
+- Payment events notify students/reviewers: invoice generated, payment
+  recorded/verified/rejected, and payment proof submitted.
 
 ---
 
@@ -221,6 +232,8 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - `GET /api/users/notifications/unread-count`
 - `PUT /api/users/notifications/read-all`
 - `PUT /api/users/notifications/:id/read`
+- `GET /api/users/notifications/preferences`
+- `PUT /api/users/notifications/preferences`
 
 ### Student Documents
 - `GET /api/student/academic-record/document`
@@ -266,6 +279,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Migration `20261212091301_add_system_settings`
 - Migration `20261212091634_add_registration_section`
 - Migration `20261212132000_add_registrar_roles` (`User.registrarRole`)
+- Migration `20261212134000_add_notification_preferences` (`NotificationPreference`)
 
 No historical records were deleted or rewritten by these migrations.
 
@@ -276,7 +290,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 76 node:test tests
+npm test           # 79 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend

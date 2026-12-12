@@ -17,6 +17,8 @@ const {
   markRead,
   sendUserNotification,
 } = require('../src/controllers/user.controller');
+const emailService = require('../src/services/email.service');
+const { updateNotificationPreferences } = require('../src/services/notification.service');
 
 function patch(t, object, method, implementation) {
   const original = object[method];
@@ -143,4 +145,72 @@ test('send notification controller rejects invalid types and unknown recipients'
     missingRes,
   );
   assert.equal(missingRes.statusCode, 404);
+});
+
+test('in-app notifications are suppressed when the user disables them', async (t) => {
+  patch(t, prisma.notificationPreference, 'findUnique', async () => ({
+    inAppEnabled: false,
+    emailEnabled: false,
+  }));
+  let createCalls = 0;
+  patch(t, prisma.notification, 'create', async () => {
+    createCalls += 1;
+    return {};
+  });
+
+  const result = await sendNotification('user-1', 'Grade Posted', 'CS101: A', 'SUCCESS');
+
+  assert.equal(result, null);
+  assert.equal(createCalls, 0);
+});
+
+test('email copies respect preferences and are best-effort', async (t) => {
+  let emailCalls = [];
+  const originalSend = emailService.sendNotificationEmail;
+  emailService.sendNotificationEmail = async (...args) => {
+    emailCalls.push(args);
+    return { sent: true };
+  };
+  t.after(() => {
+    emailService.sendNotificationEmail = originalSend;
+  });
+
+  let userLookups = 0;
+  patch(t, prisma.user, 'findUnique', async () => {
+    userLookups += 1;
+    return { institutionalEmail: 'abebe.kebede@ngu.edu.et', recoveryEmail: null };
+  });
+  patch(t, prisma.notification, 'create', async ({ data }) => ({ id: 'notif-1', ...data }));
+
+  let currentPrefs = { inAppEnabled: true, emailEnabled: false };
+  patch(t, prisma.notificationPreference, 'findUnique', async () => currentPrefs);
+
+  // Email disabled: in-app still created, no user lookup / email attempt.
+  emailCalls = [];
+  const inAppOnly = await sendNotification('user-1', 'Grade Posted', 'CS101: A', 'SUCCESS');
+  assert.equal(inAppOnly.id, 'notif-1');
+  assert.equal(userLookups, 0);
+  assert.equal(emailCalls.length, 0);
+
+  // Email enabled: copy sent to the institutional address.
+  currentPrefs = { inAppEnabled: true, emailEnabled: true };
+  emailCalls = [];
+  await sendNotification('user-1', 'Grade Posted', 'CS101: A', 'SUCCESS');
+  assert.equal(emailCalls.length, 1);
+  assert.equal(emailCalls[0][0], 'abebe.kebede@ngu.edu.et');
+  assert.equal(emailCalls[0][1], 'Grade Posted');
+});
+
+test('updateNotificationPreferences upserts only boolean fields', async (t) => {
+  let upsertArgs = null;
+  patch(t, prisma.notificationPreference, 'upsert', async (args) => {
+    upsertArgs = args;
+    return { userId: 'user-1', inAppEnabled: false, emailEnabled: true };
+  });
+
+  await updateNotificationPreferences('user-1', { inAppEnabled: false, emailEnabled: 'yes' });
+
+  assert.equal(upsertArgs.where.userId, 'user-1');
+  assert.deepEqual(upsertArgs.update, { inAppEnabled: false });
+  assert.deepEqual(upsertArgs.create, { userId: 'user-1', inAppEnabled: false, emailEnabled: true });
 });

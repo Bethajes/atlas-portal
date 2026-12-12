@@ -455,6 +455,7 @@ model User {
   passwordResetToken PasswordResetToken[]
   student            Student?
   submission         Submission[]
+  notificationPreference NotificationPreference?
 
   @@index([institutionalEmail])
   @@index([role])
@@ -472,6 +473,18 @@ model Notification {
 
   @@index([userId])
   @@index([isRead])
+}
+
+model NotificationPreference {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  inAppEnabled     Boolean  @default(true)
+  emailEnabled     Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model AuditLog {

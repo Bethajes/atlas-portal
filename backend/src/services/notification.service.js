@@ -1,4 +1,36 @@
 const prisma = require('./prisma');
+const emailService = require('./email.service');
+
+const DEFAULT_NOTIFICATION_PREFERENCES = { inAppEnabled: true, emailEnabled: true };
+
+async function getNotificationPreferences(userId) {
+  if (!userId) return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  try {
+    const row = await prisma.notificationPreference.findUnique({ where: { userId } });
+    if (!row) return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    return {
+      inAppEnabled: row.inAppEnabled !== false,
+      emailEnabled: row.emailEnabled !== false,
+    };
+  } catch {
+    return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  }
+}
+
+async function updateNotificationPreferences(userId, values = {}) {
+  const data = {};
+  if (typeof values.inAppEnabled === 'boolean') data.inAppEnabled = values.inAppEnabled;
+  if (typeof values.emailEnabled === 'boolean') data.emailEnabled = values.emailEnabled;
+  return prisma.notificationPreference.upsert({
+    where: { userId },
+    update: data,
+    create: {
+      userId,
+      inAppEnabled: data.inAppEnabled ?? true,
+      emailEnabled: data.emailEnabled ?? true,
+    },
+  });
+}
 
 const NOTIFICATION_TYPES = ['INFO', 'SUCCESS', 'WARNING', 'ERROR'];
 
@@ -16,7 +48,7 @@ function normalizeText(value, maxLength) {
  * Send an in-app notification to a user.
  * Invalid input is rejected here so callers do not create empty records.
  */
-const sendNotification = async (userId, title, message, type = 'INFO') => {
+const sendNotification = async (userId, title, message, type = 'INFO', options = {}) => {
   const cleanTitle = normalizeText(title, 160);
   const cleanMessage = normalizeText(message, 1000);
   if (!userId || !cleanTitle || !cleanMessage) {
@@ -24,20 +56,56 @@ const sendNotification = async (userId, title, message, type = 'INFO') => {
     return null;
   }
 
-  try {
-    return await prisma.notification.create({
-      data: {
-        userId,
-        title: cleanTitle,
-        message: cleanMessage,
-        type: normalizeNotificationType(type),
-      },
-    });
-  } catch (error) {
-    console.error('Send notification error:', error);
-    return null;
+  const preferences = await getNotificationPreferences(userId);
+  const cleanType = normalizeNotificationType(type);
+
+  let created = null;
+  if (preferences.inAppEnabled) {
+    try {
+      created = await prisma.notification.create({
+        data: {
+          userId,
+          title: cleanTitle,
+          message: cleanMessage,
+          type: cleanType,
+        },
+      });
+    } catch (error) {
+      console.error('Send notification error:', error);
+      return null;
+    }
   }
+
+  if (options.sendEmail !== false && preferences.emailEnabled) {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { institutionalEmail: true, recoveryEmail: true },
+      });
+      const recipient = user?.institutionalEmail || user?.recoveryEmail;
+      if (recipient) {
+        await emailService.sendNotificationEmail(recipient, cleanTitle, cleanMessage);
+      }
+    } catch (error) {
+      console.error('Send notification email error:', error);
+    }
+  }
+
+  return created;
 };
+
+/**
+ * Best-effort email-only notification (e.g. admission applicants who do not
+ * have an account yet). Never throws.
+ */
+async function sendEmailNotification(to, title, message) {
+  try {
+    return await emailService.sendNotificationEmail(to, title, message);
+  } catch (error) {
+    console.error('Send email notification error:', error);
+    return { sent: false, reason: 'send-failed' };
+  }
+}
 
 /**
  * Send the same notification to multiple users, de-duplicated.
@@ -94,9 +162,13 @@ const markAllAsRead = async (userId) => {
 
 module.exports = {
   NOTIFICATION_TYPES,
+  DEFAULT_NOTIFICATION_PREFERENCES,
   normalizeNotificationType,
+  getNotificationPreferences,
+  updateNotificationPreferences,
   sendNotification,
   sendNotifications,
+  sendEmailNotification,
   getNotifications,
   getUnreadNotificationCount,
   markAsRead,

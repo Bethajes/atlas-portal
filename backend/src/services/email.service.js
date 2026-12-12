@@ -84,7 +84,51 @@ const sendWelcomeEmail = async (to, name) => {
   return transporter.sendMail(mailOptions);
 };
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isEmailConfigured() {
+  return Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+}
+
+/**
+ * Send a generic notification email. Best-effort: when SMTP credentials are
+ * not configured this is a no-op so notification flows never break.
+ */
+const sendNotificationEmail = async (to, subject, message) => {
+  if (!to || !subject || !message) return { sent: false, reason: 'missing-fields' };
+  if (!isEmailConfigured()) return { sent: false, reason: 'not-configured' };
+
+  await transporter.sendMail({
+    from: `"New Generation University College" <${process.env.EMAIL_USER}>`,
+    to,
+    subject,
+    text: `${subject}\n\n${message}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #0066cc;">${escapeHtml(subject)}</h2>
+        <p style="white-space: pre-wrap;">${escapeHtml(message)}</p>
+        <hr style="border: 1px solid #eee; margin: 30px 0;">
+        <p style="color: #666; font-size: 12px;">
+          New Generation University College Portal<br>
+          You are receiving this because notification emails are enabled for your account.
+        </p>
+      </div>
+    `,
+  });
+  return { sent: true };
+};
+
 module.exports = {
   sendPasswordResetEmail,
   sendWelcomeEmail,
+  sendNotificationEmail,
+  isEmailConfigured,
+  escapeHtml,
 };

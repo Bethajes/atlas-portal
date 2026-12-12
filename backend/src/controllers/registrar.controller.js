@@ -1,5 +1,5 @@
 const prisma = require('../services/prisma');
-const { sendNotification } = require('../services/notification.service');
+const { sendNotification, sendEmailNotification } = require('../services/notification.service');
 const logAction = require('../utils/audit');
 const crypto = require('crypto');
 const { hashPassword } = require('../utils/hash');
@@ -219,6 +219,13 @@ const generateInvoice = async (req, res) => {
       },
     });
 
+    await sendNotification(
+      student.userId,
+      'Invoice Generated',
+      `Invoice ${invoice.invoiceNumber} for ETB ${invoice.totalAmount} has been issued. Due date: ${new Date(invoice.dueDate).toISOString().slice(0, 10)}.`,
+      'INFO',
+    );
+
     res.status(201).json({
       success: true,
       data: invoice,
@@ -302,6 +309,13 @@ const recordPayment = async (req, res) => {
       });
     }
 
+    await sendNotification(
+      invoice.student.userId,
+      'Payment Recorded',
+      `Your payment of ETB ${amount} was recorded (receipt ${receiptNumber}) for invoice ${invoice.invoiceNumber}.`,
+      'SUCCESS',
+    );
+
     res.status(201).json({
       success: true,
       data: payment,
@@ -362,6 +376,15 @@ const verifyPaymentProof = async (req, res) => {
         data: { isPaid: true },
       });
     }
+
+    await sendNotification(
+      payment.student?.userId,
+      status === 'APPROVED' ? 'Payment Verified' : 'Payment Rejected',
+      status === 'APPROVED'
+        ? `Your payment of ETB ${payment.amount} for invoice ${payment.invoice.invoiceNumber} has been verified. Thank you.`
+        : `Your payment proof for invoice ${payment.invoice.invoiceNumber} was rejected.${notes ? ` Reason: ${notes}` : ''} Please contact the registrar's office.`,
+      status === 'APPROVED' ? 'SUCCESS' : 'WARNING',
+    );
 
     res.status(200).json({
       success: true,
@@ -621,6 +644,12 @@ const submitApplication = async (req, res) => {
       )
     );
 
+    await sendEmailNotification(
+      email,
+      `Application Received — ${application.applicationNumber}`,
+      `Hello ${firstName},\n\nThank you for applying to New Generation University College. We have received your application for ${application.program.name} (${application.academicSemester.name}).\n\nYour application number is ${application.applicationNumber}. Please keep it for follow-up. The registrar will review your application and notify you of the outcome by email.\n\nOffice of the Registrar`,
+    );
+
     res.status(201).json({
       success: true,
       message: 'Application submitted successfully. It will be reviewed by the registrar.',
@@ -730,6 +759,18 @@ const processApplication = async (req, res) => {
         applicationId: id,
         applicationNumber: updated.applicationNumber,
       });
+
+      const decisionMessages = {
+        REJECTED: 'After review, we are unable to offer you admission at this time.',
+        WAITLISTED: 'Your application has been placed on the waiting list. We will contact you if a place becomes available.',
+        DOCUMENTS_PENDING: 'Your application is pending additional documents. Please contact the registrar\'s office to complete your submission.',
+        UNDER_REVIEW: 'Your application is currently under review. We will notify you once a decision is made.',
+      };
+      await sendEmailNotification(
+        application.email,
+        `Admission Update — ${updated.applicationNumber}`,
+        `Hello ${application.firstName},\n\n${decisionMessages[status] || `Your application status is now ${status.replace(/_/g, ' ')}.`}${notes ? `\n\nRegistrar note: ${notes}` : ''}\n\nApplication number: ${updated.applicationNumber}\n\nOffice of the Registrar`,
+      );
 
       return res.status(200).json({
         success: true,

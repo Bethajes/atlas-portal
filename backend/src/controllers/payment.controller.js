@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { applyOverdueIfNeeded, generateReferenceNumber, applyDiscount } = require('../utils/payment.utils');
 const chapaService = require('../services/chapa.service');
 const paymentService = require('../services/paymentService');
+const { sendNotification, sendNotifications } = require('../services/notification.service');
 
 // ─── UNIFIED PAYMENT INITIALIZATION ───────────────────────────
 const initiateUnifiedPayment = async (req, res) => {
@@ -470,6 +471,17 @@ const uploadProof = async (req, res) => {
       },
     });
 
+    const reviewers = await prisma.user.findMany({
+      where: { role: { in: ['ADMIN', 'REGISTRAR'] } },
+      select: { id: true },
+    });
+    await sendNotifications(
+      reviewers.map((reviewer) => reviewer.id),
+      'Payment Proof Submitted',
+      `${student.studentId} submitted payment proof for invoice ${invoice.invoiceNumber} (ETB ${invoice.dueAmount}). Please verify it in Registrar Payments.`,
+      'INFO',
+    );
+
     return res.status(201).json({
       success: true,
       message: 'Payment proof uploaded successfully. Awaiting admin verification.',
@@ -577,6 +589,14 @@ const approvePayment = async (req, res) => {
     await prisma.payment.update({ where: { id }, data: { status: 'APPROVED', verifiedAt: new Date(), verifiedBy: req.user.id, updatedAt: new Date() } });
     await prisma.invoice.update({ where: { id: payment.invoiceId }, data: { status: 'PAID', paidAmount: payment.invoice.totalAmount, updatedAt: new Date() } });
 
+    const student = await prisma.student.findUnique({ where: { id: payment.studentId }, select: { userId: true } });
+    await sendNotification(
+      student?.userId,
+      'Payment Verified',
+      `Your payment of ETB ${payment.amount} for invoice ${payment.invoice.invoiceNumber} has been verified. Thank you.`,
+      'SUCCESS',
+    );
+
     return res.status(200).json({ success: true, message: 'Payment approved successfully' });
   } catch (error) {
     console.error('Approve payment error:', error.message);
@@ -596,6 +616,15 @@ const rejectPayment = async (req, res) => {
 
     await prisma.payment.update({ where: { id }, data: { status: 'REJECTED', notes: reason ?? null, updatedAt: new Date() } });
     // Invoice status and dueAmount remain unchanged — Requirement 4.4
+
+    const student = await prisma.student.findUnique({ where: { id: payment.studentId }, select: { userId: true } });
+    await sendNotification(
+      student?.userId,
+      'Payment Rejected',
+      `Your payment proof for invoice ${payment.invoice.invoiceNumber} was rejected.${reason ? ` Reason: ${reason}` : ''} Please contact the registrar's office.`,
+      'WARNING',
+    );
+
     return res.status(200).json({ success: true, message: 'Payment rejected' });
   } catch (error) {
     console.error('Reject payment error:', error.message);
@@ -674,6 +703,13 @@ const generateInvoices = async (req, res) => {
             updatedAt: new Date(),
           },
         });
+
+        await sendNotification(
+          student.userId,
+          'Invoice Generated',
+          `Invoice ${invoiceNumber} for ETB ${feeStructure.totalFee} has been issued. Due date: ${dueDate.toISOString().slice(0, 10)}.`,
+          'INFO',
+        );
 
         created++;
       } catch (err) {

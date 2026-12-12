@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../api/axios';
 import { API_ORIGIN } from '../config/api';
-import { Mail, Building2, GraduationCap, CheckCircle2, PencilLine, Save } from 'lucide-react';
+import { Mail, Building2, GraduationCap, CheckCircle2, PencilLine, Save, Bell } from 'lucide-react';
 import StudentPortalLayout from '../components/StudentPortalLayout';
 
 export default function StudentProfile() {
@@ -12,6 +12,9 @@ export default function StudentProfile() {
   const [saving, setSaving] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [form, setForm] = useState({ firstName: '', fatherName: '', photo: null });
+  const [notificationPrefs, setNotificationPrefs] = useState({ inAppEnabled: true, emailEnabled: true });
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsMessage, setPrefsMessage] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
   const apiHost = API_ORIGIN;
 
@@ -26,6 +29,18 @@ export default function StudentProfile() {
           fatherName: data?.fatherName || '',
           photo: null,
         });
+        try {
+          const prefRes = await api.get('/users/notifications/preferences');
+          const prefs = prefRes.data?.data;
+          if (prefs) {
+            setNotificationPrefs({
+              inAppEnabled: prefs.inAppEnabled !== false,
+              emailEnabled: prefs.emailEnabled !== false,
+            });
+          }
+        } catch {
+          // Defaults remain enabled.
+        }
       } catch (err) {
         setError(err.response?.data?.message || 'Failed to load student profile');
       } finally {
@@ -76,6 +91,27 @@ export default function StudentProfile() {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onSaveNotificationPrefs = async (e) => {
+    e.preventDefault();
+    setSavingPrefs(true);
+    setPrefsMessage('');
+    try {
+      const res = await api.put('/users/notifications/preferences', notificationPrefs);
+      const prefs = res.data?.data;
+      if (prefs) {
+        setNotificationPrefs({
+          inAppEnabled: prefs.inAppEnabled !== false,
+          emailEnabled: prefs.emailEnabled !== false,
+        });
+      }
+      setPrefsMessage('Notification preferences saved.');
+    } catch (err) {
+      setPrefsMessage(err.response?.data?.message || 'Failed to save notification preferences');
+    } finally {
+      setSavingPrefs(false);
     }
   };
 
@@ -201,6 +237,45 @@ export default function StudentProfile() {
             <p className="flex items-center gap-2 text-gray-700"><GraduationCap className="w-4 h-4" /> {profile?.program?.name || 'Not Assigned'}</p>
           </div>
         </div>
+
+        <form onSubmit={onSaveNotificationPrefs} className="mt-6 p-5 rounded-2xl border border-slate-200 bg-slate-50 space-y-4">
+          <h3 className="flex items-center gap-2 text-sm font-black text-slate-700 uppercase tracking-widest">
+            <Bell className="w-4 h-4" /> Notification Preferences
+          </h3>
+          {prefsMessage ? <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">{prefsMessage}</p> : null}
+          <label className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
+            <span>
+              <span className="block text-sm font-semibold text-slate-800">In-app notifications</span>
+              <span className="block text-xs text-slate-500">Show alerts in the portal notification center.</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={notificationPrefs.inAppEnabled}
+              onChange={(e) => setNotificationPrefs((prev) => ({ ...prev, inAppEnabled: e.target.checked }))}
+              className="h-5 w-5 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
+            <span>
+              <span className="block text-sm font-semibold text-slate-800">Email notifications</span>
+              <span className="block text-xs text-slate-500">Also send alerts to your institutional email when email delivery is configured.</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={notificationPrefs.emailEnabled}
+              onChange={(e) => setNotificationPrefs((prev) => ({ ...prev, emailEnabled: e.target.checked }))}
+              className="h-5 w-5 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={savingPrefs}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 text-white font-bold text-sm hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            {savingPrefs ? 'Saving...' : 'Save notification preferences'}
+          </button>
+        </form>
       </div>
     </StudentPortalLayout>
   );

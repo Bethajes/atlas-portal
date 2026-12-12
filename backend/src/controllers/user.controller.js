@@ -7,6 +7,8 @@ const {
   sendNotification,
   NOTIFICATION_TYPES,
   normalizeNotificationType,
+  getNotificationPreferences,
+  updateNotificationPreferences,
 } = require('../services/notification.service');
 const asyncHandler = require('../utils/asyncHandler');
 
@@ -129,10 +131,46 @@ const sendUserNotification = asyncHandler(async (req, res) => {
   return res.status(201).json({ success: true, data: notif });
 });
 
+/**
+ * @desc    Get current user's notification preferences
+ * @route   GET /api/users/notifications/preferences
+ * @access  Private
+ */
+const getMyNotificationPreferences = asyncHandler(async (req, res) => {
+  const preferences = await getNotificationPreferences(req.user.id);
+  return res.status(200).json({ success: true, data: preferences });
+});
+
+/**
+ * @desc    Update current user's notification preferences
+ * @route   PUT /api/users/notifications/preferences
+ * @access  Private
+ */
+const updateMyNotificationPreferences = asyncHandler(async (req, res) => {
+  const { inAppEnabled, emailEnabled } = req.body || {};
+  if (inAppEnabled !== undefined && typeof inAppEnabled !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'inAppEnabled must be a boolean' });
+  }
+  if (emailEnabled !== undefined && typeof emailEnabled !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'emailEnabled must be a boolean' });
+  }
+  const preferences = await updateNotificationPreferences(req.user.id, { inAppEnabled, emailEnabled });
+  return res.status(200).json({
+    success: true,
+    message: 'Notification preferences updated',
+    data: {
+      inAppEnabled: preferences.inAppEnabled,
+      emailEnabled: preferences.emailEnabled,
+    },
+  });
+});
+
 module.exports = {
   getMyNotifications,
   getMyUnreadNotificationCount,
   markRead,
   markAllRead,
+  getMyNotificationPreferences,
+  updateMyNotificationPreferences,
   sendUserNotification,
 };

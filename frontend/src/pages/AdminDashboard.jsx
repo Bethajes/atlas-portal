@@ -457,6 +457,14 @@ export default function AdminDashboard() {
     } catch { /* silent */ }
   };
 
+  const markAllNotificationsRead = async () => {
+    try {
+      await api.put('/users/notifications/read-all');
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setStats((prev) => ({ ...prev, unreadNotifications: 0 }));
+    } catch { toast.error('Failed to mark notifications as read'); }
+  };
+
   // ── Bulk operations ───────────────────────────────────────────────────────
 
   const runBulkDeletePrograms = async () => {
@@ -1425,7 +1433,18 @@ export default function AdminDashboard() {
           {/* ── NOTIFICATIONS ── */}
           {activeTab === 'notifications' && (
             <section>
-              <h2 className="text-2xl font-black text-white tracking-tight mb-4">Notifications</h2>
+              <div className="flex items-center justify-between gap-4 mb-4">
+                <h2 className="text-2xl font-black text-white tracking-tight">Notifications</h2>
+                {notifications.some((n) => !n.isRead) && (
+                  <button
+                    type="button"
+                    onClick={markAllNotificationsRead}
+                    className="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 transition"
+                  >
+                    Mark all read
+                  </button>
+                )}
+              </div>
               <div className="bg-slate-900 border border-white/5 rounded-2xl overflow-hidden">
                 {notifications.length === 0 ? (
                   <EmptyState icon={Bell} message="No notifications yet." />

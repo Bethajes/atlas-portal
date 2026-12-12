@@ -133,6 +133,14 @@ const RegistrarDashboard = () => {
     } catch {}
   };
 
+  const markAllRead = async () => {
+    try {
+      await api.put('/users/notifications/read-all');
+      setNotifications(n => n.map(x => ({ ...x, isRead: true })));
+      toast.success('All notifications marked as read.');
+    } catch (e) { toast.error(e.response?.data?.message || 'Failed to mark notifications as read'); }
+  };
+
   const fetchStudents = async () => {
     setStudentsLoading(true);
     try {
@@ -772,7 +780,18 @@ const RegistrarDashboard = () => {
           {/* ── NOTIFICATIONS TAB ── */}
           {activeTab === 'notifications' && (
             <div className="space-y-4">
-              <h1 className="text-xl font-bold text-gray-900">Notifications</h1>
+              <div className="flex items-center justify-between gap-4">
+                <h1 className="text-xl font-bold text-gray-900">Notifications</h1>
+                {notifications.some((n) => !n.isRead) && (
+                  <button
+                    type="button"
+                    onClick={markAllRead}
+                    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
+                  >
+                    Mark all read
+                  </button>
+                )}
+              </div>
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 {notifications.length === 0 ? (
                   <div className="p-14 text-center text-sm text-gray-400">No notifications.</div>
