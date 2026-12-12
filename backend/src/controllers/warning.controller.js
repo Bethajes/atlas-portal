@@ -1,4 +1,4 @@
-const { asyncHandler } = require('../utils/asyncHandler');
+const asyncHandler = require('../utils/asyncHandler');
 const warningService = require('../services/warning.service');
 
 const issueWarning = asyncHandler(async (req, res) => {

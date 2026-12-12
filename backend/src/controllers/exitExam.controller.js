@@ -1,4 +1,4 @@
-const { asyncHandler } = require('../utils/asyncHandler');
+const asyncHandler = require('../utils/asyncHandler');
 const exitExamService = require('../services/exitExam.service');
 
 const recordExitExam = asyncHandler(async (req, res) => {
