@@ -1,4 +1,4 @@
-const jwt = require('jsonwebtoken');
+const { verifyAccessToken } = require('../utils/jwt');
 
 const authenticateToken = (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -12,16 +12,11 @@ const authenticateToken = (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-this'
-    );
+    const decoded = verifyAccessToken(token);
     // Normalize: ensure req.user.id is always set regardless of token payload shape
     req.user = { ...decoded, id: decoded.id || decoded.userId };
     next();
   } catch (error) {
-    console.error('Token verification error:', error);
-    
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({
         success: false,
@@ -29,7 +24,15 @@ const authenticateToken = (req, res, next) => {
         code: 'TOKEN_EXPIRED',
       });
     }
-    
+
+    if (error.message === 'jwt secret or public key must be provided' || error.message?.includes('secret')) {
+      console.error('Auth configuration error: JWT secret is not configured.');
+      return res.status(500).json({
+        success: false,
+        message: 'Authentication service is not configured',
+      });
+    }
+
     return res.status(403).json({
       success: false,
       message: 'Invalid token',

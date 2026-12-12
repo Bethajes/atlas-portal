@@ -38,6 +38,10 @@ schema, config keys, admin readiness/log endpoints, and a safe prepare-sync path
 that records intent and never calls external Ministry APIs without official
 endpoints/credentials/spec.
 
+Phase 8 (initial security hardening) adds helmet, API/auth rate limits, body-size
+limits, safer production error handling, and removes the hardcoded JWT secret
+fallback in auth middleware.
+
 ---
 
 ## Phase 1 Documents (2026-12-12)

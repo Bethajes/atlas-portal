@@ -1,9 +1,15 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
 const app = express();
+app.disable('x-powered-by');
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
 // 1. Import ALL routes at the top
 const authRoutes = require('./src/routes/auth.routes');
 const academicRoutes = require('./src/routes/academic.routes');
@@ -26,6 +32,25 @@ const { getPrograms } = require('./src/controllers/academic.controller');
 
 
 // 2. Middleware
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.API_RATE_LIMIT_MAX || 300),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests. Please try again later.' },
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.AUTH_RATE_LIMIT_MAX || 30),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many authentication attempts. Please try again later.' },
+});
+
 const _normalizeOrigin = (val, fallback) => {
   if (!val) return fallback;
   if (val.startsWith('http://') || val.startsWith('https://')) return val;
@@ -53,8 +78,8 @@ app.use(
     credentials: true, // Recommended for Auth/JWT cookies
   })
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || '1mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use((req, res, next) => {
   if (process.env.NODE_ENV === 'production') {
@@ -70,7 +95,8 @@ app.use((req, res, next) => {
 });
 
 // 3. Consolidated API Routes
-app.use('/api/auth', authRoutes);
+app.use('/api', apiLimiter);
+app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/academic', academicRoutes);
 app.use('/api/registrar', registrarRoutes);
 app.use('/api/grades', gradeRoutes);
@@ -114,12 +140,23 @@ app.use((req, res) => {
 
 // 6. Global error handler (Must be the LAST middleware)
 app.use((err, req, res, next) => {
-  console.error('Global error stack:', err.stack);
-  res.status(err.status || 500).json({
+  const isCorsError = typeof err.message === 'string' && err.message.startsWith('CORS blocked');
+  const status = isCorsError ? 403 : (err.status || 500);
+  const isProduction = process.env.NODE_ENV === 'production';
+  const message = status >= 500 && isProduction
+    ? 'Something went wrong on the server'
+    : (err.message || 'Something went wrong on the server');
+
+  if (status >= 500) {
+    console.error('Global error stack:', err.stack);
+  } else if (!isProduction) {
+    console.warn(`Request error ${status}: ${err.message}`);
+  }
+
+  res.status(status).json({
     success: false,
-    message: err.message || 'Something went wrong on the server',
-    // Only show error details in development mode
-    error: process.env.NODE_ENV === 'development' ? err.message : {}
+    message,
+    ...(isProduction ? {} : { error: err.message }),
   });
 });
 

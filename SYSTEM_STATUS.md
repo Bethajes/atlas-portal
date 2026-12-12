@@ -307,6 +307,14 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Admin endpoints (`/api/integrations/ministry/readiness`, `/api/integrations/logs`, `/api/integrations/ministry/prepare-sync`) for readiness checks and audit/log visibility.
 - Config keys: `integration.ministry.enabled` (default false), `integration.ministry.baseUrl`, `integration.ministry.authMode`. Real Ministry endpoints/credentials/spec remain required before live exchange.
 
+### Phase 8 (security hardening - initial pass)
+- `helmet` enabled (with cross-origin resource policy compatible with uploads), `x-powered-by` disabled.
+- API rate limiting added (`/api` general limit; stricter `/api/auth` limit; env-tunable).
+- JSON/urlencoded body size limits added (`1mb` default, env-tunable).
+- Removed hardcoded JWT secret fallback in auth middleware; auth now uses `utils/jwt` verification and fails safely when secret is missing.
+- Global error handler no longer leaks internal 500 messages in production; CORS violations return 403.
+- Remaining hardening (needs separate pass): account lockout/password policy, CSRF strategy for cookie-based flows (JWT bearer used), upload storage access control, backup/recovery runbook, secrets rotation, and end-to-end security tests.
+
 No historical records were deleted or rewritten by these migrations.
 
 ---
