@@ -21,6 +21,11 @@ const {
   checkGraduationHandler,
   bulkProgressHandler,
 } = require('../controllers/registrar.controller');
+const {
+  downloadStudentAcademicRecordDocument,
+  downloadStudentTranscriptDocument,
+  downloadRegistrationSlipDocument,
+} = require('../controllers/document.controller');
 const { authenticateToken: protect } = require('../middleware/auth.middleware');
 const { allowRoles } = require('../middleware/role.middleware');
 const upload = require('../utils/upload');
@@ -53,6 +58,7 @@ router.put('/payments/:id/verify', verifyPaymentProof);
 
 // Registration management
 router.get('/registrations/pending', getPendingRegistrations);
+router.get('/registrations/:id/slip/document', downloadRegistrationSlipDocument);
 router.put('/registrations/:id/approve', approveRegistrationWithCourses);
 router.put('/registrations/:id/status', updateRegistrationStatus);
 
@@ -69,5 +75,7 @@ router.post('/students/bulk-progress', bulkProgressHandler);
 router.post('/students/:studentId/progress', progressStudentHandler);
 router.post('/students/:studentId/graduate', graduateStudentHandler);
 router.get('/students/:studentId/graduation-check', checkGraduationHandler);
+router.get('/students/:studentId/academic-record/document', downloadStudentAcademicRecordDocument);
+router.get('/students/:studentId/transcript/document', downloadStudentTranscriptDocument);
 
 module.exports = router;

@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
-import { FileText, Printer, GraduationCap } from 'lucide-react';
+import { FileText, Printer, GraduationCap, Download } from 'lucide-react';
 import StudentPortalLayout from '../components/StudentPortalLayout';
+import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
 
 export default function StudentTranscript() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -27,6 +29,22 @@ export default function StudentTranscript() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      await downloadDocument(
+        '/student/transcript/document',
+        `NGU-transcript-${data?.student?.studentId || 'student'}.html`,
+      );
+      toast.success('Official transcript downloaded.');
+    } catch (e) {
+      toast.error(await readErrorMessage(e));
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -58,14 +76,25 @@ export default function StudentTranscript() {
       title="Academic transcript"
       subtitle={`${data.student?.name || 'Student'} · ${(data.cgpa ?? 0).toFixed(2)} CGPA`}
       actions={
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-2 bg-slate-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-slate-900"
-        >
-          <Printer className="w-4 h-4" />
-          <span className="hidden sm:inline">Print</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownload}
+            disabled={downloading}
+            className="inline-flex items-center gap-2 bg-white border border-slate-200 text-slate-800 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-slate-50 disabled:opacity-60 disabled:cursor-wait"
+          >
+            <Download className="w-4 h-4" />
+            <span className="hidden sm:inline">{downloading ? 'Preparing…' : 'Download'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 bg-slate-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-slate-900"
+          >
+            <Printer className="w-4 h-4" />
+            <span className="hidden sm:inline">Print</span>
+          </button>
+        </div>
       }
     >
       <div className="max-w-3xl print:py-4">

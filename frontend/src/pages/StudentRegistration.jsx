@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 import StudentPortalLayout from '../components/StudentPortalLayout';
+import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
 import {
   BookOpen, CheckCircle, AlertCircle, Info, GraduationCap,
   Clock, FileText, Award, Lock, RefreshCw, ChevronRight,
   Printer, Calendar, Hash, Layers, Unlock, AlertTriangle,
-  Timer, TrendingUp, Zap, ChevronDown,
+  Timer, TrendingUp, Zap, ChevronDown, Download,
 } from 'lucide-react';
 
 // ─── Utilities ────────────────────────────────────────────────
@@ -344,6 +345,22 @@ function CourseTable({
 // ─── RegistrationSlip ─────────────────────────────────────────
 
 function RegistrationSlip({ draft, data }) {
+  const [downloadingSlip, setDownloadingSlip] = useState(false);
+  const handleDownloadSlip = async () => {
+    if (downloadingSlip) return;
+    setDownloadingSlip(true);
+    try {
+      await downloadDocument(
+        '/registration/my-slip/document',
+        `NGU-registration-slip-${data?.student?.studentId || draft?.id || 'student'}.html`,
+      );
+      toast.success('Registration slip downloaded.');
+    } catch (error) {
+      toast.error(await readErrorMessage(error));
+    } finally {
+      setDownloadingSlip(false);
+    }
+  };
   const registeredCourses = (draft?.registrationCourse ?? []).map(rc => ({
     courseId: rc.courseId,
     code: rc.course?.code,
@@ -479,6 +496,14 @@ function RegistrationSlip({ draft, data }) {
             ))}
           </div>
           <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadSlip}
+              disabled={downloadingSlip}
+              className="flex items-center gap-2 bg-white border border-gray-200 text-gray-700 px-4 py-2 rounded-lg text-xs font-semibold hover:bg-gray-50 transition disabled:opacity-60 disabled:cursor-wait"
+            >
+              <Download className="w-3.5 h-3.5" /> {downloadingSlip ? 'Preparing…' : 'Download Slip'}
+            </button>
             <button
               onClick={() => window.print()}
               className="flex items-center gap-2 bg-white border border-gray-200 text-gray-700 px-4 py-2 rounded-lg text-xs font-semibold hover:bg-gray-50 transition"

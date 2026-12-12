@@ -8,6 +8,7 @@ const {
   confirmRegistration,
   sendRegistrationNotifications,
 } = require('../controllers/registration.controller');
+const { downloadMyRegistrationSlipDocument } = require('../controllers/document.controller');
 const { authenticateToken: protect } = require('../middleware/auth.middleware');
 const { authorize } = require('../middleware/role.middleware');
 const validate = require('../middleware/validate.middleware');
@@ -24,6 +25,7 @@ router.use(authorize('STUDENT'));
 
 router.get('/available-courses', getAvailableCourses);
 router.get('/my-draft', getMyDraft);
+router.get('/my-slip/document', downloadMyRegistrationSlipDocument);
 router.post('/confirm', confirmRegistration);
 router.post('/draft', validate(registrationDraftSchema), saveDraft);
 router.post('/:id/receipt', upload.single('receipt'), uploadReceiptAndSubmit);

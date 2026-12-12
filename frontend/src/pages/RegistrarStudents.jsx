@@ -2,6 +2,8 @@ import { API_ORIGIN } from '../config/api';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import toast from 'react-hot-toast';
+import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
 import { 
   Users, 
   Search, 
@@ -32,6 +34,7 @@ const RegistrarStudents = () => {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [filterProgram, setFilterProgram] = useState('');
   const [programs, setPrograms] = useState([]);
+  const [downloadingDocument, setDownloadingDocument] = useState(false);
 
   useEffect(() => {
     fetchStudents();
@@ -56,6 +59,22 @@ const RegistrarStudents = () => {
       setPrograms(response.data.data || []);
     } catch (error) {
       console.error('Failed to fetch programs:', error);
+    }
+  };
+
+  const handleDownloadAcademicRecord = async () => {
+    if (!selectedStudent || downloadingDocument) return;
+    setDownloadingDocument(true);
+    try {
+      await downloadDocument(
+        `/registrar/students/${selectedStudent.id}/academic-record/document`,
+        `NGU-academic-record-${selectedStudent.studentId || selectedStudent.id}.html`,
+      );
+      toast.success('Academic record downloaded.');
+    } catch (error) {
+      toast.error(await readErrorMessage(error));
+    } finally {
+      setDownloadingDocument(false);
     }
   };
 
@@ -182,8 +201,13 @@ const RegistrarStudents = () => {
                       </p>
                     </div>
                     <div className="flex gap-3">
-                      <button className="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2">
-                        <FileText className="w-4 h-4" /> Academic Record
+                      <button
+                        type="button"
+                        onClick={handleDownloadAcademicRecord}
+                        disabled={downloadingDocument}
+                        className="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 disabled:opacity-60 disabled:cursor-wait"
+                      >
+                        <FileText className="w-4 h-4" /> {downloadingDocument ? 'Preparing…' : 'Download Academic Record'}
                       </button>
                     </div>
                   </div>

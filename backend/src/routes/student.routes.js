@@ -8,6 +8,10 @@ const {
   getStudentMe, updateStudentMe, getMyProfile, getMyCourses, getMyGrades,
   getMyAcademicRecord, getMyLifecycle, getMyTranscript,
 } = require('../controllers/student.controller');
+const {
+  downloadMyAcademicRecordDocument,
+  downloadMyTranscriptDocument,
+} = require('../controllers/document.controller');
 
 const STUDENT_UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads', 'students');
 if (!fs.existsSync(STUDENT_UPLOADS_DIR)) {
@@ -40,8 +44,10 @@ router.get('/profile', authenticateToken, authorizeRoles('STUDENT'), getMyProfil
 router.get('/courses', authenticateToken, authorizeRoles('STUDENT'), getMyCourses);
 router.get('/grades', authenticateToken, authorizeRoles('STUDENT'), getMyGrades);
 router.get('/academic-record', authenticateToken, authorizeRoles('STUDENT'), getMyAcademicRecord);
+router.get('/academic-record/document', authenticateToken, authorizeRoles('STUDENT'), downloadMyAcademicRecordDocument);
 router.get('/lifecycle', authenticateToken, authorizeRoles('STUDENT'), getMyLifecycle);
 router.get('/transcript', authenticateToken, authorizeRoles('STUDENT'), getMyTranscript);
+router.get('/transcript/document', authenticateToken, authorizeRoles('STUDENT'), downloadMyTranscriptDocument);
 router.get('/assignments', authenticateToken, authorizeRoles('STUDENT'), async (req, res) => {
   // Proxy to assignment controller logic
   const { getMyAssignments } = require('../controllers/assignment.controller');

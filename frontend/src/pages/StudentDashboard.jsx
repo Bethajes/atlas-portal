@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
+import toast from 'react-hot-toast';
+import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
 import { useAuth } from '../context/AuthContext';
 import {
   BadgeCheck,
@@ -12,6 +14,7 @@ import {
   TrendingUp,
   Wallet,
   ArrowRight,
+  Download,
 } from 'lucide-react';
 import StudentPortalLayout from '../components/StudentPortalLayout';
 import MetricCard from '../components/student/MetricCard';
@@ -46,6 +49,7 @@ export default function StudentDashboard() {
   const [courses, setCourses] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [downloadingRecord, setDownloadingRecord] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,6 +97,22 @@ export default function StudentDashboard() {
       cancelled = true;
     };
   }, []);
+
+  const handleDownloadAcademicRecord = async () => {
+    if (downloadingRecord) return;
+    setDownloadingRecord(true);
+    try {
+      await downloadDocument(
+        '/student/academic-record/document',
+        `NGU-academic-record-${lifecycle?.studentId || user?.studentId || 'student'}.html`,
+      );
+      toast.success('Academic record downloaded.');
+    } catch (e) {
+      toast.error(await readErrorMessage(e));
+    } finally {
+      setDownloadingRecord(false);
+    }
+  };
 
   const displayName = user?.name || lifecycle?.studentId || 'Student';
   const programLabel = lifecycle?.program ? `${lifecycle.program.code} — ${lifecycle.program.name}` : 'Not assigned';
@@ -192,12 +212,22 @@ export default function StudentDashboard() {
               icon={GraduationCap}
               tone="info"
               action={
-                <Link
-                  to="/student/transcript"
-                  className="inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-700/60 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
-                >
-                  View transcript <ArrowRight className="w-4 h-4" />
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadAcademicRecord}
+                    disabled={downloadingRecord}
+                    className="inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-700/60 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition disabled:opacity-60 disabled:cursor-wait"
+                  >
+                    <Download className="w-4 h-4" /> {downloadingRecord ? 'Preparing…' : 'Download record'}
+                  </button>
+                  <Link
+                    to="/student/transcript"
+                    className="inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-700/60 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+                  >
+                    View transcript <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
               }
             >
               {!lifecycle ? (

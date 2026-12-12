@@ -3,7 +3,7 @@
 **Institution:** New Generation University College (NGU)  
 **Canonical email domain:** `@ngu.edu.et`  
 **Legacy login aliases:** `@atlas.edu` / `@atlas.edu.et` remain valid for seeded/demo accounts  
-**Last updated:** 2026-12-12 — Phase 0 stabilization
+**Last updated:** 2026-12-12 — Phase 0 stabilization + Phase 1 documents
 
 ---
 
@@ -11,14 +11,15 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 53 passing |
+| Backend unit tests (`cd backend && npm test`) | 60 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
 | Database migrations | Up to date |
 
 Phase 0 focused on correctness and policy enforcement without rebuilding the
-existing application or deleting historical records.
+existing application or deleting historical records. Phase 1 adds server-generated
+printable official documents from the same live records.
 
 ---
 
@@ -105,11 +106,31 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 53 `node:test` tests covering admissions helpers, registration
+- Backend: 60 `node:test` tests covering admissions helpers, registration
   validation, approval idempotency, prerequisites, grading boundaries,
-  registration windows, promotion, probation, and graduation.
+  registration windows, promotion, probation, graduation, and documents.
 - Frontend suite remains green (82 tests) and the production build passes.
 - Added `npm test` to the backend package.
+
+---
+
+## 🎯 PHASE 1 CHANGES — DOCUMENT GENERATION
+
+- New `backend/src/services/document.service.js` builds documents from live
+  student, grading, and registration records and renders escaped, printable
+  HTML with NGU branding.
+- Download endpoints (authenticated; downloads are audit-logged):
+  - `GET /api/student/academic-record/document`
+  - `GET /api/student/transcript/document` (graduates only)
+  - `GET /api/registrar/students/:studentId/academic-record/document`
+  - `GET /api/registrar/students/:studentId/transcript/document`
+  - `GET /api/registration/my-slip/document`
+  - `GET /api/registrar/registrations/:id/slip/document`
+- Frontend download actions are wired in the student dashboard, transcript
+  page, registration slip, and registrar student directory (the previously
+  inactive registrar “Academic Record” button now downloads the document).
+- Documents are generated HTML that can be printed or saved as PDF in the
+  browser; no sample/static document data is used.
 
 ---
 
@@ -153,9 +174,14 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - `POST /api/auth/change-password`
 - `GET /api/auth/me`
 
+### Student Documents
+- `GET /api/student/academic-record/document`
+- `GET /api/student/transcript/document` (graduates only)
+
 ### Student Registration
 - `GET /api/registration/available-courses`
 - `GET /api/registration/my-draft`
+- `GET /api/registration/my-slip/document`
 - `POST /api/registration/draft`
 - `POST /api/registration/confirm`
 - `POST /api/registration/:id/receipt`
@@ -166,6 +192,9 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - `GET /api/registrar/registrations/pending`
 - `PUT /api/registrar/registrations/:id/status`
 - `GET /api/registrar/students`
+- `GET /api/registrar/students/:studentId/academic-record/document`
+- `GET /api/registrar/students/:studentId/transcript/document`
+- `GET /api/registrar/registrations/:id/slip/document`
 - `POST /api/registrar/students/:studentId/progress`
 - `POST /api/registrar/students/:studentId/graduate`
 - `POST /api/registrar/students/bulk-progress`
@@ -194,7 +223,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 53 node:test tests
+npm test           # 60 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend
@@ -212,6 +241,6 @@ To inspect data: `cd backend && npx prisma studio`.
 - `npm run seed` upserts demo records; do not run it against production data.
 - Optional property tests listed in `.kiro/specs/sis-lifecycle/tasks.md` are
   being tracked separately; the current suite uses focused unit tests.
-- Remaining master-prompt scope (later phases): document generation, expanded
-  notifications, warnings/exit exams, configurable registrar roles/permissions,
-  reporting, Ministry integration readiness, and security hardening.
+- Remaining master-prompt scope (later phases): expanded notifications,
+  warnings/exit exams, configurable registrar roles/permissions, reporting,
+  Ministry integration readiness, and security hardening.
