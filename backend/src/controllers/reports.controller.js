@@ -25,6 +25,15 @@ function sendReport(req, res, { filename, columns, rows, meta = {} }) {
 }
 
 const getReportSummary = asyncHandler(async (req, res) => {
+  const safe = async (label, fn, fallback = 0) => {
+    try {
+      return await fn();
+    } catch (error) {
+      console.error(`Report summary metric failed (${label}):`, error.message);
+      return fallback;
+    }
+  };
+
   const [
     students,
     activeStudents,
@@ -40,24 +49,24 @@ const getReportSummary = asyncHandler(async (req, res) => {
     exitExamPassed,
     exitExamFailed,
   ] = await Promise.all([
-    prisma.student.count(),
-    prisma.student.count({ where: { status: 'ACTIVE' } }),
-    prisma.student.count({ where: { status: 'GRADUATED' } }),
-    prisma.student.count({ where: { status: 'PROBATION' } }),
-    prisma.admissionApplication.count(),
-    prisma.admissionApplication.count({ where: { status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'DOCUMENTS_PENDING'] } } }),
-    prisma.semesterRegistration.count(),
-    prisma.semesterRegistration.count({ where: { status: 'SUBMITTED' } }),
-    prisma.invoice.count(),
-    prisma.invoice.count({ where: { status: { in: ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'] } } }),
-    prisma.academicWarning.count({ where: { status: 'ACTIVE' } }),
-    prisma.exitExamRecord.count({ where: { status: { in: ['PASSED', 'EXEMPT'] } } }),
-    prisma.exitExamRecord.count({ where: { status: 'FAILED' } }),
+    safe('students.total', () => prisma.student.count()),
+    safe('students.active', () => prisma.student.count({ where: { status: 'ACTIVE' } })),
+    safe('students.graduated', () => prisma.student.count({ where: { status: 'GRADUATED' } })),
+    safe('students.probation', () => prisma.student.count({ where: { status: 'PROBATION' } })),
+    safe('admissions.total', () => prisma.admissionApplication.count()),
+    safe('admissions.pending', () => prisma.admissionApplication.count({ where: { status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'DOCUMENTS_PENDING'] } } })),
+    safe('registrations.total', () => prisma.semesterRegistration.count()),
+    safe('registrations.pending', () => prisma.semesterRegistration.count({ where: { status: 'SUBMITTED' } })),
+    safe('finance.invoices', () => prisma.invoice.count()),
+    safe('finance.unpaidInvoices', () => prisma.invoice.count({ where: { status: { in: ['PENDING', 'OVERDUE'] } } })),
+    safe('academic.activeWarnings', () => prisma.academicWarning.count({ where: { status: 'ACTIVE' } })),
+    safe('academic.exitExamPassed', () => prisma.exitExamRecord.count({ where: { status: { in: ['PASSED', 'EXEMPT'] } } })),
+    safe('academic.exitExamFailed', () => prisma.exitExamRecord.count({ where: { status: 'FAILED' } })),
   ]);
 
   const [paidAgg, dueAgg] = await Promise.all([
-    prisma.invoice.aggregate({ _sum: { paidAmount: true, totalAmount: true, dueAmount: true } }),
-    prisma.payment.aggregate({ where: { status: 'APPROVED' }, _sum: { amount: true }, _count: true }),
+    safe('finance.invoiceAggregate', () => prisma.invoice.aggregate({ _sum: { paidAmount: true, totalAmount: true, dueAmount: true } }), { _sum: {} }),
+    safe('finance.paymentAggregate', () => prisma.payment.aggregate({ where: { status: 'APPROVED' }, _sum: { amount: true }, _count: true }), { _sum: {}, _count: 0 }),
   ]);
 
   return res.status(200).json({

@@ -26,15 +26,27 @@ export default function ReportsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [summaryRes, reportRes] = await Promise.all([
+      const [summaryResult, reportResult] = await Promise.allSettled([
         api.get('/reports/summary'),
         api.get(report.endpoint),
       ]);
-      setSummary(summaryRes.data?.data || null);
-      setRows(Array.isArray(reportRes.data?.data?.rows) ? reportRes.data.data.rows : []);
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to load report');
-      setRows([]);
+
+      if (summaryResult.status === 'fulfilled') {
+        setSummary(summaryResult.value.data?.data || null);
+      } else {
+        // Summary is optional; keep the report usable.
+        console.error('Report summary failed:', summaryResult.reason);
+        setSummary(null);
+      }
+
+      if (reportResult.status === 'fulfilled') {
+        const payload = reportResult.value.data?.data;
+        setRows(Array.isArray(payload?.rows) ? payload.rows : []);
+      } else {
+        setRows([]);
+        const err = reportResult.reason;
+        toast.error(err?.response?.data?.message || 'Failed to load report');
+      }
     } finally {
       setLoading(false);
     }
