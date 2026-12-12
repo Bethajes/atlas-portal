@@ -296,6 +296,11 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Graduation eligibility respects configurable exit-exam policy (`academic.exitExamRequired`, `academic.exitExamName`, `academic.exitExamPassScore`) when enabled (default off).
 - Warning/exit-exam events create audit/notification records (with deep links).
 
+### Phase 5 (reporting)
+- Read-only reporting API (`/api/reports/*`, ADMIN/REGISTRAR): summary, students, enrollments, admissions, finance, grades.
+- Supports JSON (default) and CSV export (`?format=csv`) for offline analysis.
+- Frontend reports page at `/admin/reports` and `/registrar/reports` (live table + CSV download).
+
 No historical records were deleted or rewritten by these migrations.
 
 ---

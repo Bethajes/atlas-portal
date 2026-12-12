@@ -321,6 +321,7 @@ const RegistrarDashboard = () => {
               { label: 'Students',      to: '/registrar/students' },
               { label: 'Warnings',      to: '/registrar/warnings' },
               { label: 'Exit Exams',    to: '/registrar/exit-exams' },
+              { label: 'Reports',       to: '/registrar/reports' },
               { label: 'Academic Setup',to: '/registrar/setup' },
             ].map(({ label, to, badge }) => (
               <Link key={to} to={to} onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-700/50 transition">

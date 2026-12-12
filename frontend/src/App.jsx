@@ -15,6 +15,7 @@ import RegistrarPayments from './pages/RegistrarPayments';
 import RegistrarStudents from './pages/RegistrarStudents';
 import RegistrarWarnings from './pages/RegistrarWarnings';
 import RegistrarExitExams from './pages/RegistrarExitExams';
+import ReportsPage from './pages/ReportsPage';
 import AcademicSetup from './pages/AcademicSetup';
 import Apply from './pages/Apply';
 import ChangePassword from './pages/ChangePassword';
@@ -149,6 +150,11 @@ export default function App() {
               <RegistrarAccessSettings />
             </ProtectedRoute>
           } />
+          <Route path="/admin/reports" element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <ReportsPage />
+            </ProtectedRoute>
+          } />
 
           {/* Registrar portal */}
           <Route path="/registrar" element={
@@ -184,6 +190,11 @@ export default function App() {
           <Route path="/registrar/exit-exams" element={
             <ProtectedRoute allowedRoles={['REGISTRAR']}>
               <RegistrarExitExams />
+            </ProtectedRoute>
+          } />
+          <Route path="/registrar/reports" element={
+            <ProtectedRoute allowedRoles={['REGISTRAR']}>
+              <ReportsPage />
             </ProtectedRoute>
           } />
           <Route path="/registrar/setup" element={

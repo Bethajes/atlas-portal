@@ -29,6 +29,10 @@ registrar management endpoints/UI, student views, notifications/audit). Graduati
 eligibility can require a passing/waived exit exam via configurable settings
 (default off).
 
+Phase 5 adds operational reporting: live summary/students/enrollments/admissions/
+finance/grades reports with JSON and CSV export (`/api/reports/*`) and a reports
+page for admin/registrar.
+
 ---
 
 ## Phase 1 Documents (2026-12-12)
