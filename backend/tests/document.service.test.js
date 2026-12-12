@@ -11,9 +11,11 @@ const {
   buildAcademicRecordData,
   buildTranscriptData,
   buildRegistrationSlipData,
+  buildAdmissionLetterData,
   renderAcademicRecordDocument,
   renderTranscriptDocument,
   renderRegistrationSlipDocument,
+  renderAdmissionLetterDocument,
   documentFilename,
 } = require('../src/services/document.service');
 
@@ -221,6 +223,55 @@ test('registration slip data maps courses, sections, and instructors', async () 
   assert.match(html, /CS101/);
   assert.match(html, /Dr\. Selam/);
   assert.match(html, /APPROVED/);
+});
+
+test('admission letter requires an accepted application with a student account', async () => {
+  const application = {
+    id: 'app-1',
+    applicationNumber: 'APP-2026-0001',
+    firstName: 'Abebe',
+    lastName: 'Kebede',
+    email: 'abebe@example.com',
+    phone: '+251900000000',
+    status: 'ENROLLED',
+    reviewedAt: new Date('2026-09-01T00:00:00.000Z'),
+    program: {
+      id: 'program-1',
+      name: 'Computer Science',
+      code: 'CS',
+      degreeLevel: 'BACHELOR',
+      department: { id: 'dept-1', name: 'Computing', code: 'CS' },
+    },
+    academicSemester: { id: 'sem1', name: 'Fall 2026', type: 'FALL', year: 2026 },
+  };
+
+  const missingStudentClient = {
+    admissionApplication: { findUnique: async () => application },
+    student: { findFirst: async () => null },
+  };
+  await assert.rejects(
+    buildAdmissionLetterData('app-1', missingStudentClient),
+    (error) => error.statusCode === 409,
+  );
+
+  const acceptedClient = {
+    admissionApplication: { findUnique: async () => application },
+    student: { findFirst: async () => makeStudent() },
+  };
+  const data = await buildAdmissionLetterData('app-1', acceptedClient);
+  const html = renderAdmissionLetterDocument(data);
+
+  assert.equal(data.application.applicationNumber, 'APP-2026-0001');
+  assert.equal(data.student.studentId, 'CS-26-0001');
+  assert.equal(data.program.name, 'Computer Science');
+  assert.match(html, /Admission Letter/);
+  assert.match(html, /CS-26-0001/);
+  assert.match(html, /abebe\.kebede@ngu\.edu\.et/);
+  assert.doesNotMatch(html, /temporaryPassword/i);
+  assert.equal(
+    documentFilename('admission-letter', data),
+    'NGU-admission-letter-CS-26-0001.html',
+  );
 });
 
 test('document filenames are filesystem-safe', () => {

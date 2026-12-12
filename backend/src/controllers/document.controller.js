@@ -5,9 +5,11 @@ const {
   buildTranscriptData,
   buildRegistrationSlipData,
   buildMyRegistrationSlipData,
+  buildAdmissionLetterData,
   renderAcademicRecordDocument,
   renderTranscriptDocument,
   renderRegistrationSlipDocument,
+  renderAdmissionLetterDocument,
   documentFilename,
 } = require('../services/document.service');
 
@@ -147,6 +149,24 @@ const downloadRegistrationSlipDocument = async (req, res) => {
   }
 };
 
+const downloadAdmissionLetterDocument = async (req, res) => {
+  try {
+    const data = await buildAdmissionLetterData(req.params.id);
+    await logAction(req.user.id, 'DOWNLOAD_ADMISSION_LETTER', 'AdmissionDocument', {
+      applicationId: data.application.id,
+      applicationNumber: data.application.applicationNumber,
+      studentNumber: data.student.studentId,
+    });
+    return sendHtmlDocument(
+      res,
+      renderAdmissionLetterDocument(data),
+      documentFilename('admission-letter', data),
+    );
+  } catch (error) {
+    return handleDocumentError(res, error, 'Server error while generating admission letter');
+  }
+};
+
 module.exports = {
   downloadMyAcademicRecordDocument,
   downloadMyTranscriptDocument,
@@ -154,4 +174,5 @@ module.exports = {
   downloadStudentTranscriptDocument,
   downloadMyRegistrationSlipDocument,
   downloadRegistrationSlipDocument,
+  downloadAdmissionLetterDocument,
 };

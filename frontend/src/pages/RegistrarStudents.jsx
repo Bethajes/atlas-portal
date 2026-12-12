@@ -35,6 +35,7 @@ const RegistrarStudents = () => {
   const [filterProgram, setFilterProgram] = useState('');
   const [programs, setPrograms] = useState([]);
   const [downloadingDocument, setDownloadingDocument] = useState(false);
+  const [downloadingTranscript, setDownloadingTranscript] = useState(false);
 
   useEffect(() => {
     fetchStudents();
@@ -77,6 +78,25 @@ const RegistrarStudents = () => {
       setDownloadingDocument(false);
     }
   };
+
+  const handleDownloadTranscript = async () => {
+    if (!selectedStudent || downloadingTranscript) return;
+    setDownloadingTranscript(true);
+    try {
+      await downloadDocument(
+        `/registrar/students/${selectedStudent.id}/transcript/document`,
+        `NGU-transcript-${selectedStudent.studentId || selectedStudent.id}.html`,
+      );
+      toast.success('Official transcript downloaded.');
+    } catch (error) {
+      toast.error(await readErrorMessage(error));
+    } finally {
+      setDownloadingTranscript(false);
+    }
+  };
+
+  const isGraduated = selectedStudent?.status === 'GRADUATED'
+    || selectedStudent?.academicLevel === 'GRADUATED';
 
   const filteredStudents = students.filter(s => {
     const name = s.user?.name || '';
@@ -209,6 +229,16 @@ const RegistrarStudents = () => {
                       >
                         <FileText className="w-4 h-4" /> {downloadingDocument ? 'Preparing…' : 'Download Academic Record'}
                       </button>
+                      {isGraduated && (
+                        <button
+                          type="button"
+                          onClick={handleDownloadTranscript}
+                          disabled={downloadingTranscript}
+                          className="bg-white text-brand-700 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 hover:bg-brand-50 disabled:opacity-60 disabled:cursor-wait"
+                        >
+                          <FileText className="w-4 h-4" /> {downloadingTranscript ? 'Preparing…' : 'Official Transcript'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

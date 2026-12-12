@@ -2,6 +2,7 @@ import { API_ORIGIN } from '../config/api';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
 import { 
   Users, 
   CheckCircle, 
@@ -34,6 +35,7 @@ const RegistrarAdmissions = () => {
   const [processing, setProcessing] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [credentials, setCredentials] = useState(null);
+  const [downloadingLetter, setDownloadingLetter] = useState(false);
   const [filterStatus, setFilterStatus] = useState('SUBMITTED');
 
   useEffect(() => {
@@ -69,7 +71,7 @@ const RegistrarAdmissions = () => {
 
       if (status === 'ACCEPTED') {
         if (data?.temporaryPassword) {
-          setCredentials(data);
+          setCredentials({ ...data, applicationId: id });
           showMessage('success', 'Application accepted. Record the credentials below and give them to the student once.');
         } else if (data?.alreadyProcessed) {
           showMessage('success', 'This application was already accepted. No new account was created.');
@@ -86,6 +88,22 @@ const RegistrarAdmissions = () => {
       showMessage('error', error.response?.data?.message || 'Failed to process application');
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handleDownloadAdmissionLetter = async () => {
+    if (!credentials?.applicationId || downloadingLetter) return;
+    setDownloadingLetter(true);
+    try {
+      await downloadDocument(
+        `/registrar/admissions/${credentials.applicationId}/letter/document`,
+        `NGU-admission-letter-${credentials.studentId || credentials.applicationNumber || 'applicant'}.html`,
+      );
+      showMessage('success', 'Admission letter downloaded.');
+    } catch (error) {
+      showMessage('error', await readErrorMessage(error));
+    } finally {
+      setDownloadingLetter(false);
     }
   };
 
@@ -178,6 +196,17 @@ const RegistrarAdmissions = () => {
                 <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-1">Temporary Password</p>
                 <p className="font-mono text-xl font-black text-emerald-700 select-all break-all">{credentials.temporaryPassword}</p>
               </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleDownloadAdmissionLetter}
+                disabled={downloadingLetter || !credentials.applicationId}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" /> {downloadingLetter ? 'Preparing…' : 'Download Admission Letter'}
+              </button>
+              <p className="text-xs text-emerald-800">The letter confirms admission and account details; it does not include the temporary password.</p>
             </div>
           </div>
         )}

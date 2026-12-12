@@ -25,6 +25,7 @@ const {
   downloadStudentAcademicRecordDocument,
   downloadStudentTranscriptDocument,
   downloadRegistrationSlipDocument,
+  downloadAdmissionLetterDocument,
 } = require('../controllers/document.controller');
 const {
   getRegistrarPermissionConfig,
@@ -79,6 +80,7 @@ router.put('/registrations/:id/status', requireRegistrationDecisionPermission, u
 
 // Admissions management
 router.get('/admissions', requireRegistrarPermission('admissions.view'), getApplications);
+router.get('/admissions/:id/letter/document', requireRegistrarPermission('documents.download'), downloadAdmissionLetterDocument);
 router.put('/admissions/:id/process', requireAdmissionsDecisionPermission, processApplication);
 
 // Students — static paths MUST come before parameterized ones

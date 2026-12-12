@@ -466,6 +466,91 @@ function renderRegistrationSlipDocument(data) {
   });
 }
 
+async function buildAdmissionLetterData(applicationId, client = prisma) {
+  const application = await client.admissionApplication.findUnique({
+    where: { id: applicationId },
+    include: {
+      program: {
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          degreeLevel: true,
+          department: { select: { id: true, name: true, code: true } },
+        },
+      },
+      academicSemester: { select: { id: true, name: true, type: true, year: true } },
+    },
+  });
+  if (!application) throw new DocumentError('Admission application not found.', 404);
+
+  const student = await client.student.findFirst({
+    where: { admissionId: application.id },
+    include: {
+      user: { select: { id: true, name: true, institutionalEmail: true } },
+    },
+  });
+  if (!student) {
+    throw new DocumentError('An admission letter is available only after the application is accepted and a student account is created.', 409);
+  }
+
+  return {
+    institution: INSTITUTION_NAME,
+    documentType: 'ADMISSION_LETTER',
+    title: 'Admission Letter',
+    generatedAt: new Date(),
+    application: {
+      id: application.id,
+      applicationNumber: application.applicationNumber,
+      status: application.status,
+      reviewedAt: application.reviewedAt,
+      applicantName: `${application.firstName || ''} ${application.lastName || ''}`.trim(),
+      email: application.email,
+      phone: application.phone,
+    },
+    student: baseStudentData(student),
+    program: application.program || {},
+    department: application.program?.department || {},
+    semester: {
+      id: application.academicSemester?.id || null,
+      name: application.academicSemester?.name || '—',
+      type: application.academicSemester?.type || null,
+      year: application.academicSemester?.year || null,
+    },
+  };
+}
+
+function renderAdmissionLetterDocument(data) {
+  const applicantName = data.student?.name || data.application?.applicantName || 'Student';
+  const programName = data.program?.name || 'the admitted programme';
+  const intake = data.semester?.name && data.semester.name !== '—'
+    ? data.semester.name
+    : 'the upcoming intake';
+  const body = `
+    <p>Dear ${escapeHtml(applicantName)},</p>
+    <p>Congratulations! New Generation University College is pleased to offer you admission to <strong>${escapeHtml(programName)}</strong> for <strong>${escapeHtml(intake)}</strong>.</p>
+    <p>Your student account has been created with student ID <strong>${escapeHtml(data.student?.studentId || '—')}</strong> and institutional email <strong>${escapeHtml(data.student?.email || '—')}</strong>. Your temporary password will be provided separately by the registrar's office. Please sign in and change it immediately, then complete your first-semester course registration during the registration window.</p>
+    <p>Keep this letter with your admission documents. If any detail above is incorrect, contact the Office of the Registrar with your application number <strong>${escapeHtml(data.application?.applicationNumber || '—')}</strong>.</p>
+    <p>We look forward to welcoming you to New Generation University College.</p>
+    <p style="margin-top:28px;">Office of the Registrar<br />${escapeHtml(INSTITUTION_NAME)}</p>`;
+
+  return documentLayout({
+    title: data.title,
+    badge: 'Admitted',
+    subtitle: `${data.program?.name || ''} · ${data.semester?.name || ''}`.trim(),
+    metaRows: [
+      ['Applicant', applicantName],
+      ['Application no.', data.application?.applicationNumber],
+      ['Student ID', data.student?.studentId],
+      ['Institutional email', data.student?.email],
+      ['Program', data.program?.name],
+      ['Intake', data.semester?.name],
+    ],
+    bodyHtml: body,
+    footerNote: 'This letter confirms admission and account creation only. It does not contain the temporary password, which is issued separately once by the registrar.',
+  });
+}
+
 function safeFilenamePart(value) {
   return String(value || 'document')
     .replace(/[^a-zA-Z0-9-_]+/g, '-')
@@ -475,6 +560,9 @@ function safeFilenamePart(value) {
 function documentFilename(kind, data) {
   const studentId = safeFilenamePart(data?.student?.studentId || 'student');
   const semester = data?.semester?.name ? `-${safeFilenamePart(data.semester.name)}` : '';
+  if (kind === 'admission-letter') {
+    return `NGU-admission-letter-${safeFilenamePart(data?.student?.studentId || data?.application?.applicationNumber || 'applicant')}.html`;
+  }
   if (kind === 'transcript') return `NGU-transcript-${studentId}.html`;
   if (kind === 'registration-slip') return `NGU-registration-slip-${studentId}${semester}.html`;
   return `NGU-academic-record-${studentId}.html`;
@@ -490,9 +578,11 @@ module.exports = {
   buildTranscriptData,
   buildRegistrationSlipData,
   buildMyRegistrationSlipData,
+  buildAdmissionLetterData,
   renderAcademicRecordDocument,
   renderTranscriptDocument,
   renderRegistrationSlipDocument,
+  renderAdmissionLetterDocument,
   documentFilename,
   safeFilenamePart,
 };

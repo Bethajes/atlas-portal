@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
 import { 
   ClipboardCheck, 
   CheckCircle, 
@@ -21,7 +22,8 @@ import {
   ArrowRight,
   Receipt,
   ShieldCheck,
-  Check
+  Check,
+  Download
 } from 'lucide-react';
 
 const RegistrarApproval = () => {
@@ -31,6 +33,7 @@ const RegistrarApproval = () => {
   const [selectedReg, setSelectedReg] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [downloadingSlip, setDownloadingSlip] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -80,6 +83,22 @@ const RegistrarApproval = () => {
       showMessage('error', error.response?.data?.message || `Failed to ${action} registration`);
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handleDownloadSlip = async () => {
+    if (!selectedReg || downloadingSlip) return;
+    setDownloadingSlip(true);
+    try {
+      await downloadDocument(
+        `/registrar/registrations/${selectedReg.id}/slip/document`,
+        `NGU-registration-slip-${selectedReg.student?.studentId || selectedReg.id}.html`,
+      );
+      showMessage('success', 'Registration slip downloaded.');
+    } catch (error) {
+      showMessage('error', await readErrorMessage(error));
+    } finally {
+      setDownloadingSlip(false);
     }
   };
 
@@ -196,7 +215,15 @@ const RegistrarApproval = () => {
                         </p>
                       </div>
                     </div>
-                    <div className="flex gap-3">
+                    <div className="flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={handleDownloadSlip}
+                        disabled={downloadingSlip}
+                        className="bg-white/10 hover:bg-white/20 border border-white/20 px-5 py-2.5 rounded-xl text-sm font-bold transition flex items-center gap-2 disabled:opacity-60 disabled:cursor-wait"
+                      >
+                        <Download className="w-4 h-4" /> {downloadingSlip ? 'Preparing…' : 'Slip'}
+                      </button>
                       <button 
                         onClick={() => handleProcess(selectedReg.id, 'REJECTED')}
                         disabled={processing}

@@ -11,7 +11,7 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 75 passing |
+| Backend unit tests (`cd backend && npm test`) | 76 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
@@ -108,7 +108,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 75 `node:test` tests covering admissions helpers, registration
+- Backend: 76 `node:test` tests covering admissions helpers, registration
   validation, approval idempotency, prerequisites, grading boundaries,
   registration windows, promotion, probation, graduation, documents,
   notification ownership/validation, and registrar permissions.
@@ -129,9 +129,11 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
   - `GET /api/registrar/students/:studentId/transcript/document`
   - `GET /api/registration/my-slip/document`
   - `GET /api/registrar/registrations/:id/slip/document`
+  - `GET /api/registrar/admissions/:id/letter/document` (accepted applicants; never includes the temporary password)
 - Frontend download actions are wired in the student dashboard, transcript
-  page, registration slip, and registrar student directory (the previously
-  inactive registrar “Academic Record” button now downloads the document).
+  page, registration slip, registrar student directory (academic record and,
+  for graduates, official transcript), registrar semester approvals (slip),
+  and the one-time admission credentials panel (admission letter).
 - Documents are generated HTML that can be printed or saved as PDF in the
   browser; no sample/static document data is used.
 
@@ -235,6 +237,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 ### Registrar
 - `GET /api/registrar/admissions`
 - `PUT /api/registrar/admissions/:id/process`
+- `GET /api/registrar/admissions/:id/letter/document`
 - `GET /api/registrar/registrations/pending`
 - `PUT /api/registrar/registrations/:id/status`
 - `GET /api/registrar/students`
@@ -273,7 +276,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 75 node:test tests
+npm test           # 76 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend

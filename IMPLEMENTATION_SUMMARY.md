@@ -26,10 +26,12 @@ server updates.
 Phase 1 adds server-generated printable documents without changing the Phase 0
 data model. `document.service.js` renders escaped HTML from live grading and
 registration records for academic records, official transcripts (graduates
-only), and registration slips. Authenticated download endpoints exist for
-students and registrars, frontend download actions are wired in the student
-dashboard/transcript/registration slip and registrar student directory, and
-downloads are audit-logged.
+only), registration slips, and admission letters for accepted applicants
+(never containing the temporary password). Authenticated download endpoints
+exist for students and registrars, frontend download actions are wired in the
+student dashboard/transcript/registration slip, registrar student directory
+(academic record + graduate transcript), registrar semester approvals (slip),
+and the admission credentials panel (letter), and downloads are audit-logged.
 
 ---
 
@@ -55,7 +57,7 @@ For full details and test credentials, see `SYSTEM_STATUS.md`.
   transactional promotion/graduation, audit logging, probation handling.
 - Section optimization: real `/api/sections/optimization` analysis; demo mocks
   and fake apply actions removed.
-- Tests: 75 backend `node:test` tests; frontend remains 82/82; production build
+- Tests: 76 backend `node:test` tests; frontend remains 82/82; production build
   passes.
 
 **Phase 0 migrations**
@@ -411,7 +413,7 @@ backend/prisma/migrations/
 ## ✅ TESTING CHECKLIST
 
 Automated (Phase 0):
-- ✅ Backend `npm test` — 75 node:test tests pass
+- ✅ Backend `npm test` — 76 node:test tests pass
 - ✅ Frontend `npm test` — 82 tests in 19 files pass
 - ✅ Frontend `npm run build` passes
 - ✅ Backend syntax checks pass
