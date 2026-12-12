@@ -8,9 +8,10 @@
 
 const prisma = require('./prisma');
 const { sendNotification } = require('./notification.service');
-const { getSetting, getNumberSetting } = require('./settings.service');
+const { getSetting, getNumberSetting, getBooleanSetting } = require('./settings.service');
 const { computeAcademicRecord } = require('./grading.service');
 const { getCompletedCourseIds } = require('./prerequisite.service');
+const { getExitExamGraduationBlock } = require('./exitExam.service');
 
 // ─── Year → AcademicLevel mapping ────────────────────────────
 const YEAR_TO_LEVEL = {
@@ -65,6 +66,9 @@ async function checkGraduationEligibility(studentId) {
 
   const missingRequired = requiredProgramCourses.filter((pc) => !completedCourseIds.has(pc.courseId));
 
+  const exitExamRequired = await getBooleanSetting('academic.exitExamRequired');
+  const exitExamBlock = exitExamRequired ? await getExitExamGraduationBlock(studentId) : null;
+
   const base = {
     completedCredits,
     requiredCredits,
@@ -74,6 +78,8 @@ async function checkGraduationEligibility(studentId) {
     missingRequiredCourses: missingRequired.map((pc) => pc.course?.code).filter(Boolean),
     requiredCoursesCompleted: requiredProgramCourses.length - missingRequired.length,
     requiredCoursesTotal: requiredProgramCourses.length,
+    exitExamRequired,
+    exitExamSatisfied: !exitExamBlock,
   };
 
   if (missingRequired.length > 0) {
@@ -97,6 +103,16 @@ async function checkGraduationEligibility(studentId) {
       eligible: false,
       reason: `CGPA ${cgpa.toFixed(2)} below minimum ${Number(minGPA).toFixed(2)}`,
       ...base,
+    };
+  }
+
+  if (exitExamBlock) {
+    return {
+      eligible: false,
+      reason: exitExamBlock,
+      ...base,
+      exitExamRequired: true,
+      exitExamSatisfied: false,
     };
   }
 

@@ -13,6 +13,8 @@ import RegistrarAdmissions from './pages/RegistrarAdmissions';
 import RegistrarApproval from './pages/RegistrarApproval';
 import RegistrarPayments from './pages/RegistrarPayments';
 import RegistrarStudents from './pages/RegistrarStudents';
+import RegistrarWarnings from './pages/RegistrarWarnings';
+import RegistrarExitExams from './pages/RegistrarExitExams';
 import AcademicSetup from './pages/AcademicSetup';
 import Apply from './pages/Apply';
 import ChangePassword from './pages/ChangePassword';
@@ -25,6 +27,8 @@ import ArifPaymentPage from './pages/ArifPaymentPage';
 import StudentProfile from './pages/StudentProfile';
 import StudentTranscript from './pages/StudentTranscript';
 import StudentNotifications from './pages/StudentNotifications';
+import StudentWarnings from './pages/StudentWarnings';
+import StudentExitExam from './pages/StudentExitExam';
 
 
 // Auto-redirect to the right portal based on role
@@ -116,6 +120,16 @@ export default function App() {
               <StudentNotifications />
             </ProtectedRoute>
           } />
+          <Route path="/student/warnings" element={
+            <ProtectedRoute allowedRoles={['STUDENT']}>
+              <StudentWarnings />
+            </ProtectedRoute>
+          } />
+          <Route path="/student/exit-exam" element={
+            <ProtectedRoute allowedRoles={['STUDENT']}>
+              <StudentExitExam />
+            </ProtectedRoute>
+          } />
 
           {/* Instructor portal */}
           <Route path="/instructor" element={
@@ -160,6 +174,16 @@ export default function App() {
           <Route path="/registrar/students" element={
             <ProtectedRoute allowedRoles={['REGISTRAR']}>
               <RegistrarStudents />
+            </ProtectedRoute>
+          } />
+          <Route path="/registrar/warnings" element={
+            <ProtectedRoute allowedRoles={['REGISTRAR']}>
+              <RegistrarWarnings />
+            </ProtectedRoute>
+          } />
+          <Route path="/registrar/exit-exams" element={
+            <ProtectedRoute allowedRoles={['REGISTRAR']}>
+              <RegistrarExitExams />
             </ProtectedRoute>
           } />
           <Route path="/registrar/setup" element={

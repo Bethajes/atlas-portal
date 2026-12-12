@@ -11,7 +11,7 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 80 passing |
+| Backend unit tests (`cd backend && npm test`) | 83 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
@@ -108,7 +108,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 80 `node:test` tests covering admissions helpers, registration
+- Backend: 83 `node:test` tests covering admissions helpers, registration, warnings, and exit exams
   validation, approval idempotency, prerequisites, grading boundaries,
   registration windows, promotion, probation, graduation, documents,
   notification ownership/validation, and registrar permissions.
@@ -289,6 +289,13 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Migration `20261212134000_add_notification_preferences` (`NotificationPreference`)
 - Migration `20261212141000_add_notification_link` (`Notification.link`)
 
+### Phase 4 (warnings + exit exams)
+- Additive models/migration: `20261212150000_add_warnings_and_exit_exams` (`AcademicWarning`, `ExitExamRecord` + enums).
+- Registrar/Admin can issue, list, and resolve academic warnings (`/api/registrar/warnings`); students can view/acknowledge their warnings (`/api/student/warnings`).
+- Registrar/Admin can record/list exit exam results (`/api/registrar/exit-exams`); students can view status (`/api/student/exit-exam`).
+- Graduation eligibility respects configurable exit-exam policy (`academic.exitExamRequired`, `academic.exitExamName`, `academic.exitExamPassScore`) when enabled (default off).
+- Warning/exit-exam events create audit/notification records (with deep links).
+
 No historical records were deleted or rewritten by these migrations.
 
 ---
@@ -298,7 +305,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 80 node:test tests
+npm test           # 83 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend

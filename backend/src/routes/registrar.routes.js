@@ -32,6 +32,15 @@ const {
   updateRegistrarPermissionConfig,
   assignRegistrarRole,
 } = require('../controllers/registrarAccess.controller');
+const {
+  issueWarning,
+  listWarnings,
+  resolveWarning,
+} = require('../controllers/warning.controller');
+const {
+  recordExitExam,
+  listExitExamRecords,
+} = require('../controllers/exitExam.controller');
 const { authenticateToken: protect, authorizeRoles } = require('../middleware/auth.middleware');
 const { allowRoles } = require('../middleware/role.middleware');
 const {
@@ -87,6 +96,15 @@ router.put('/admissions/:id/process', requireAdmissionsDecisionPermission, proce
 router.get('/students', requireRegistrarPermission('students.view'), getStudents);
 router.get('/students/unpaid', requireRegistrarPermission('finance.view'), getUnpaidStudents);
 router.post('/students/bulk-progress', requireRegistrarPermission('students.progress'), bulkProgressHandler);
+
+// Academic warnings
+router.get('/warnings', requireRegistrarPermission('students.view'), listWarnings);
+router.post('/warnings', requireRegistrarPermission('students.progress'), issueWarning);
+router.put('/warnings/:id/resolve', requireRegistrarPermission('students.progress'), resolveWarning);
+
+// Exit exams
+router.get('/exit-exams', requireRegistrarPermission('students.view'), listExitExamRecords);
+router.post('/exit-exams', requireRegistrarPermission('students.progress'), recordExitExam);
 
 // Lifecycle management (parameterized — must be after static routes above)
 router.post('/students/:studentId/progress', requireRegistrarPermission('students.progress'), progressStudentHandler);

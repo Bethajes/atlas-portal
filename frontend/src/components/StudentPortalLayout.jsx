@@ -12,6 +12,8 @@ import {
   Sun,
   User,
   X,
+  AlertTriangle,
+  GraduationCap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -25,6 +27,8 @@ const navItems = [
   { id: 'payments', label: 'Payments', icon: CreditCard, path: '/payment' },
   { id: 'courses', label: 'Courses', icon: BookOpen, path: '/registration' },
   { id: 'notifications', label: 'Notifications', icon: Bell, path: '/student/notifications' },
+  { id: 'warnings', label: 'Warnings', icon: AlertTriangle, path: '/student/warnings' },
+  { id: 'exit-exam', label: 'Exit Exam', icon: GraduationCap, path: '/student/exit-exam' },
   { id: 'profile', label: 'Profile', icon: User, path: '/student/profile' },
 ];
 

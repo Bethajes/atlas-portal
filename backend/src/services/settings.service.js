@@ -115,6 +115,18 @@ const DEFAULT_SETTINGS = {
     value: 20,
     description: 'Maximum weekly contact hours before an instructor is flagged as overloaded.',
   },
+  'academic.exitExamRequired': {
+    value: false,
+    description: 'When enabled, students must pass the configured exit exam before graduation.',
+  },
+  'academic.exitExamName': {
+    value: 'National Exit Examination',
+    description: 'Display name used for the graduation exit exam requirement.',
+  },
+  'academic.exitExamPassScore': {
+    value: 50,
+    description: 'Minimum score (percentage) required to pass the exit exam when a numeric score is recorded.',
+  },
   'registrar.permissions': {
     value: DEFAULT_REGISTRAR_PERMISSION_MATRIX,
     description: 'Configurable permission matrix for registrar sub-roles.',

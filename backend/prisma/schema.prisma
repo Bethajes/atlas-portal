@@ -30,6 +30,7 @@ model AcademicSemester {
   semesterRegistration SemesterRegistration[]
   sections             Section[]              // NEW: Sections in this semester
   student              Student[]
+  academicWarnings     AcademicWarning[]
 
   @@unique([type, year])
 }
@@ -407,6 +408,8 @@ model Student {
   studentPayments      StudentPayment[]
   sectionEnrollments   SectionEnrollment[]
   semesterRegistration SemesterRegistration[]
+  academicWarnings     AcademicWarning[]
+  exitExamRecords      ExitExamRecord[]
   admissionApplication AdmissionApplication?  @relation(fields: [admissionId], references: [id])
   academicSemester     AcademicSemester?      @relation(fields: [currentSemesterId], references: [id])
   department           Department             @relation(fields: [departmentId], references: [id])
@@ -456,6 +459,8 @@ model User {
   student            Student?
   submission         Submission[]
   notificationPreference NotificationPreference?
+  warningsIssued     AcademicWarning[]    @relation("WarningIssuedBy")
+  exitExamsRecorded  ExitExamRecord[]     @relation("ExitExamRecordedBy")
 
   @@index([institutionalEmail])
   @@index([role])
@@ -486,6 +491,53 @@ model NotificationPreference {
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model AcademicWarning {
+  id              String          @id @default(uuid())
+  studentId       String
+  issuedById      String
+  semesterId      String?
+  type            WarningType     @default(ACADEMIC)
+  severity        WarningSeverity @default(WARNING)
+  status          WarningStatus   @default(ACTIVE)
+  title           String
+  message         String
+  resolutionNotes String?
+  acknowledgedAt  DateTime?
+  resolvedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  student         Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  issuedBy        User            @relation("WarningIssuedBy", fields: [issuedById], references: [id])
+  semester        AcademicSemester? @relation(fields: [semesterId], references: [id])
+
+  @@index([studentId])
+  @@index([issuedById])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model ExitExamRecord {
+  id            String         @id @default(uuid())
+  studentId     String
+  recordedById  String
+  examName      String
+  examDate      DateTime?
+  score         Float?
+  maxScore      Float          @default(100)
+  passed        Boolean?
+  status        ExitExamStatus @default(SCHEDULED)
+  attemptNumber Int            @default(1)
+  notes         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  student       Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recordedBy    User           @relation("ExitExamRecordedBy", fields: [recordedById], references: [id])
+
+  @@unique([studentId, attemptNumber])
+  @@index([studentId])
+  @@index([status])
 }
 
 model AuditLog {
@@ -662,6 +714,35 @@ enum RegistrarRole {
   REGISTRATION_OFFICER
   FINANCE_OFFICER
   RECORDS_OFFICER
+}
+
+enum WarningType {
+  ACADEMIC
+  ATTENDANCE
+  CONDUCT
+  FINANCIAL
+  OTHER
+}
+
+enum WarningSeverity {
+  INFO
+  WARNING
+  PROBATION_RISK
+  FINAL
+}
+
+enum WarningStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum ExitExamStatus {
+  NOT_SCHEDULED
+  SCHEDULED
+  PASSED
+  FAILED
+  EXEMPT
 }
 
 enum SemesterType {
