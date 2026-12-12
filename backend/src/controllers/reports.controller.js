@@ -47,7 +47,7 @@ const getReportSummary = asyncHandler(async (req, res) => {
     prisma.admissionApplication.count(),
     prisma.admissionApplication.count({ where: { status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'DOCUMENTS_PENDING'] } } }),
     prisma.semesterRegistration.count(),
-    prisma.semesterRegistration.count({ where: { status: { in: ['SUBMITTED', 'PENDING_PAYMENT'] } } }),
+    prisma.semesterRegistration.count({ where: { status: 'SUBMITTED' } }),
     prisma.invoice.count(),
     prisma.invoice.count({ where: { status: { in: ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'] } } }),
     prisma.academicWarning.count({ where: { status: 'ACTIVE' } }),
