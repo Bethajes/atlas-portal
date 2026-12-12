@@ -9,6 +9,7 @@ const {
   sendRegistrationNotifications,
 } = require('../controllers/registration.controller');
 const { downloadMyRegistrationSlipDocument } = require('../controllers/document.controller');
+const { requireRegistrarPermission } = require('../middleware/registrarPermission.middleware');
 const { authenticateToken: protect } = require('../middleware/auth.middleware');
 const { authorize } = require('../middleware/role.middleware');
 const validate = require('../middleware/validate.middleware');
@@ -19,7 +20,7 @@ const upload = require('../utils/upload');
 router.use(protect);
 
 // Registrar/Admin notification endpoint (before student-only middleware)
-router.post('/notify', authorize('REGISTRAR', 'ADMIN'), sendRegistrationNotifications);
+router.post('/notify', authorize('REGISTRAR', 'ADMIN'), requireRegistrarPermission('notifications.send'), sendRegistrationNotifications);
 
 router.use(authorize('STUDENT'));
 

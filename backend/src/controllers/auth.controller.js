@@ -85,6 +85,7 @@ const login = async (req, res) => {
         password: true,
         role: true,
         adminRole: true,
+        registrarRole: true,
         profileImage: true,
         isFirstLogin: true,
       });
@@ -98,6 +99,7 @@ const login = async (req, res) => {
           password: true,
           role: true,
           adminRole: true,
+          registrarRole: true,
           profileImage: true,
         });
       } else {
@@ -121,7 +123,8 @@ const login = async (req, res) => {
     }
 
     const adminRole = user.adminRole ?? (user.role === 'ADMIN' ? 'SUPER_ADMIN' : null);
-    const accessToken = generateAccessToken(user.id, user.role, adminRole);
+    const registrarRole = user.role === 'REGISTRAR' ? (user.registrarRole || 'SENIOR_REGISTRAR') : null;
+    const accessToken = generateAccessToken(user.id, user.role, adminRole, registrarRole);
     const refreshToken = generateRefreshToken(user.id);
 
     console.log('✅ LOGIN SUCCESS:', user.institutionalEmail);
@@ -148,6 +151,7 @@ const login = async (req, res) => {
         institutionalEmail: user.institutionalEmail,
         role: user.role,
         adminRole: user.role === 'ADMIN' ? adminRole : null,
+        registrarRole,
         profileImage: user.profileImage,
         isFirstLogin: typeof user.isFirstLogin === 'boolean' ? user.isFirstLogin : (user.role === 'STUDENT'),
         studentId,
@@ -178,6 +182,7 @@ const getMe = async (req, res) => {
         recoveryEmail: true,
         role: true,
         adminRole: true,
+        registrarRole: true,
         profileImage: true,
         isFirstLogin: true,
         emailVerified: true,
@@ -241,7 +246,7 @@ const refreshToken = async (req, res) => {
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { id: true, role: true, adminRole: true },
+      select: { id: true, role: true, adminRole: true, registrarRole: true },
     });
 
     if (!user) {
@@ -252,7 +257,8 @@ const refreshToken = async (req, res) => {
     }
 
     const adminRole = user.adminRole ?? (user.role === 'ADMIN' ? 'SUPER_ADMIN' : null);
-    const accessToken = generateAccessToken(user.id, user.role, adminRole);
+    const registrarRole = user.role === 'REGISTRAR' ? (user.registrarRole || 'SENIOR_REGISTRAR') : null;
+    const accessToken = generateAccessToken(user.id, user.role, adminRole, registrarRole);
 
     res.status(200).json({
       success: true,

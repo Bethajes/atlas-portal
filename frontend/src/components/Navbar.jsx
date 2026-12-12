@@ -23,6 +23,7 @@ export default function Navbar() {
       { label: 'My Courses', to: '/courses' },
       { label: 'Assignments', to: '/assignments' },
       { label: 'Grades', to: '/grades' },
+      { label: 'Pay Tuition', to: '/payment' },
     ],
     INSTRUCTOR: [
       { label: 'Dashboard', to: '/instructor' },
@@ -33,22 +34,14 @@ export default function Navbar() {
       { label: 'Dashboard', to: '/admin' },
       { label: 'Students', to: '/admin/students' },
       { label: 'Courses', to: '/admin/courses' },
-      { label: 'Users', to: '/admin/users' },
+      { label: 'Registrar Access', to: '/admin/registrar-access' },
     ],
     REGISTRAR: [
       { label: 'Dashboard', to: '/registrar' },
       { label: 'Registrations', to: '/registrar/registrations' },
       { label: 'Students', to: '/registrar/students' },
     ],
-  
-    STUDENT: [
-  { label: 'Dashboard', to: '/dashboard' },
-  { label: 'My Courses', to: '/courses' },
-  { label: 'Assignments', to: '/assignments' },
-  { label: 'Grades', to: '/grades' },
-  { label: 'Pay Tuition', to: '/payment' },  // ADD THIS
-  ],
-};
+  };
   const links = navLinks[user?.role] || [];
 
   return (

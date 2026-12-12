@@ -140,8 +140,8 @@ async function main() {
   // ══════════════════════════════════════════════════════════════
   console.log('Seeding system users...');
   await upsertUser('admin@atlas.edu',         'Admin User',           'ADMIN',      pw, { adminRole: 'SUPER_ADMIN' });
-  await upsertUser('registrar@atlas.edu',     'Sara Registrar',       'REGISTRAR',  pw);
-  await upsertUser('registrar2@atlas.edu',    'Mekdes Registrar',     'REGISTRAR',  pw);
+  await upsertUser('registrar@atlas.edu',     'Sara Registrar',       'REGISTRAR',  pw, { registrarRole: 'SENIOR_REGISTRAR' });
+  await upsertUser('registrar2@atlas.edu',    'Mekdes Registrar',     'REGISTRAR',  pw, { registrarRole: 'SENIOR_REGISTRAR' });
   console.log('  ✓ admin, 2 registrars');
 
   // ══════════════════════════════════════════════════════════════

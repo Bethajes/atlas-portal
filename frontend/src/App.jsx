@@ -7,6 +7,7 @@ import Login from './pages/Login';
 import StudentDashboard from './pages/StudentDashboard';
 import InstructorDashboard from './pages/InstructorDashboard';
 import AdminDashboard from './pages/AdminDashboard';
+import RegistrarAccessSettings from './pages/RegistrarAccessSettings';
 import RegistrarDashboard from './pages/RegistrarDashboard';
 import RegistrarAdmissions from './pages/RegistrarAdmissions';
 import RegistrarApproval from './pages/RegistrarApproval';
@@ -121,6 +122,11 @@ export default function App() {
           <Route path="/admin" element={
             <ProtectedRoute allowedRoles={['ADMIN']}>
               <AdminDashboard />
+            </ProtectedRoute>
+          } />
+          <Route path="/admin/registrar-access" element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <RegistrarAccessSettings />
             </ProtectedRoute>
           } />
 

@@ -11,6 +11,69 @@
 
 const prisma = require('./prisma');
 
+const REGISTRAR_ROLES = [
+  'SENIOR_REGISTRAR',
+  'ADMISSIONS_OFFICER',
+  'REGISTRATION_OFFICER',
+  'FINANCE_OFFICER',
+  'RECORDS_OFFICER',
+];
+
+const REGISTRAR_PERMISSIONS = [
+  'dashboard.view',
+  'admissions.view',
+  'admissions.review',
+  'admissions.accept',
+  'registrations.view',
+  'registrations.approve',
+  'registrations.reject',
+  'students.view',
+  'students.progress',
+  'students.graduate',
+  'finance.view',
+  'finance.manage',
+  'semesters.manage',
+  'documents.download',
+  'notifications.send',
+];
+
+const DEFAULT_REGISTRAR_PERMISSION_MATRIX = {
+  SENIOR_REGISTRAR: [...REGISTRAR_PERMISSIONS],
+  ADMISSIONS_OFFICER: [
+    'dashboard.view',
+    'admissions.view',
+    'admissions.review',
+    'admissions.accept',
+    'students.view',
+    'documents.download',
+    'notifications.send',
+  ],
+  REGISTRATION_OFFICER: [
+    'dashboard.view',
+    'registrations.view',
+    'registrations.approve',
+    'registrations.reject',
+    'students.view',
+    'students.progress',
+    'semesters.manage',
+    'documents.download',
+    'notifications.send',
+  ],
+  FINANCE_OFFICER: [
+    'dashboard.view',
+    'students.view',
+    'finance.view',
+    'finance.manage',
+    'documents.download',
+  ],
+  RECORDS_OFFICER: [
+    'dashboard.view',
+    'students.view',
+    'students.graduate',
+    'documents.download',
+  ],
+};
+
 const DEFAULT_SETTINGS = {
   'registration.maxCreditsPerSemester': {
     value: 21,
@@ -51,6 +114,10 @@ const DEFAULT_SETTINGS = {
   'academic.maxInstructorWeeklyHours': {
     value: 20,
     description: 'Maximum weekly contact hours before an instructor is flagged as overloaded.',
+  },
+  'registrar.permissions': {
+    value: DEFAULT_REGISTRAR_PERMISSION_MATRIX,
+    description: 'Configurable permission matrix for registrar sub-roles.',
   },
 };
 
@@ -136,12 +203,46 @@ async function ensureDefaultSettings(client = prisma) {
   }
 }
 
+function effectiveRegistrarRole(userOrRole) {
+  const role = typeof userOrRole === 'string' ? userOrRole : userOrRole?.registrarRole;
+  return REGISTRAR_ROLES.includes(role) ? role : 'SENIOR_REGISTRAR';
+}
+
+function normalizeRegistrarPermissionMatrix(value) {
+  const matrix = {};
+  for (const role of REGISTRAR_ROLES) {
+    const configured = value?.[role];
+    if (Array.isArray(configured)) {
+      matrix[role] = [...new Set(configured.filter((permission) => REGISTRAR_PERMISSIONS.includes(permission)))];
+    } else {
+      matrix[role] = [...DEFAULT_REGISTRAR_PERMISSION_MATRIX[role]];
+    }
+  }
+  return matrix;
+}
+
+async function getRegistrarPermissionMatrix() {
+  return normalizeRegistrarPermissionMatrix(await getSetting('registrar.permissions'));
+}
+
+function hasRegistrarPermission(matrix, registrarRole, permission) {
+  const role = effectiveRegistrarRole(registrarRole);
+  return (matrix?.[role] || []).includes(permission);
+}
+
 module.exports = {
   DEFAULT_SETTINGS,
+  REGISTRAR_ROLES,
+  REGISTRAR_PERMISSIONS,
+  DEFAULT_REGISTRAR_PERMISSION_MATRIX,
   getSetting,
   getNumberSetting,
   getBooleanSetting,
   getSettings,
   setSetting,
   ensureDefaultSettings,
+  effectiveRegistrarRole,
+  normalizeRegistrarPermissionMatrix,
+  getRegistrarPermissionMatrix,
+  hasRegistrarPermission,
 };

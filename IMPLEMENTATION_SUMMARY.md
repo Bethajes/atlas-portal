@@ -1,6 +1,17 @@
 # 🎓 IMPLEMENTATION SUMMARY
 
-## Phase 2 Notifications (Current — 2026-12-12)
+## Phase 3 Registrar Access (Current — 2026-12-12)
+
+Phase 3 adds configurable registrar sub-roles (`SENIOR_REGISTRAR`,
+`ADMISSIONS_OFFICER`, `REGISTRATION_OFFICER`, `FINANCE_OFFICER`,
+`RECORDS_OFFICER`) with a `SystemSetting`-backed permission matrix. Registrar
+API routes enforce granular permissions, admins manage assignments/matrix via
+`/admin/registrar-access`, and existing registrar accounts default to senior
+access for backward compatibility.
+
+---
+
+## Phase 2 Notifications (2026-12-12)
 
 Phase 2 hardens in-app notifications: recipient/type validation, owner-scoped
 read updates, unread-count and mark-all-read endpoints, list filters/metadata,
@@ -44,7 +55,7 @@ For full details and test credentials, see `SYSTEM_STATUS.md`.
   transactional promotion/graduation, audit logging, probation handling.
 - Section optimization: real `/api/sections/optimization` analysis; demo mocks
   and fake apply actions removed.
-- Tests: 68 backend `node:test` tests; frontend remains 82/82; production build
+- Tests: 75 backend `node:test` tests; frontend remains 82/82; production build
   passes.
 
 **Phase 0 migrations**
@@ -400,7 +411,7 @@ backend/prisma/migrations/
 ## ✅ TESTING CHECKLIST
 
 Automated (Phase 0):
-- ✅ Backend `npm test` — 68 node:test tests pass
+- ✅ Backend `npm test` — 75 node:test tests pass
 - ✅ Frontend `npm test` — 82 tests in 19 files pass
 - ✅ Frontend `npm run build` passes
 - ✅ Backend syntax checks pass

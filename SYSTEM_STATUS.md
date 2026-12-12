@@ -3,7 +3,7 @@
 **Institution:** New Generation University College (NGU)  
 **Canonical email domain:** `@ngu.edu.et`  
 **Legacy login aliases:** `@atlas.edu` / `@atlas.edu.et` remain valid for seeded/demo accounts  
-**Last updated:** 2026-12-12 — Phase 0 stabilization + Phase 1 documents + Phase 2 notifications
+**Last updated:** 2026-12-12 — Phase 0 stabilization + Phase 1 documents + Phase 2 notifications + Phase 3 registrar access
 
 ---
 
@@ -11,7 +11,7 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 68 passing |
+| Backend unit tests (`cd backend && npm test`) | 75 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
@@ -20,7 +20,8 @@
 Phase 0 focused on correctness and policy enforcement without rebuilding the
 existing application or deleting historical records. Phase 1 adds server-generated
 printable official documents from the same live records. Phase 2 hardens
-notifications and adds probation/grade-posted events.
+notifications and adds probation/grade-posted events. Phase 3 adds configurable
+registrar sub-roles and permissions.
 
 ---
 
@@ -107,10 +108,10 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 68 `node:test` tests covering admissions helpers, registration
+- Backend: 75 `node:test` tests covering admissions helpers, registration
   validation, approval idempotency, prerequisites, grading boundaries,
-  registration windows, promotion, probation, graduation, documents, and
-  notification ownership/validation.
+  registration windows, promotion, probation, graduation, documents,
+  notification ownership/validation, and registrar permissions.
 - Frontend suite remains green (82 tests) and the production build passes.
 - Added `npm test` to the backend package.
 
@@ -152,6 +153,24 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
   and final grades posted through instructor/grade entry.
 - The student portal notification dropdown includes “Mark all read” and only
   updates local state after the server confirms.
+
+---
+
+## 🎯 PHASE 3 CHANGES — REGISTRAR ROLES & PERMISSIONS
+
+- Additive migration `20261212132000_add_registrar_roles` adds
+  `User.registrarRole` (`SENIOR_REGISTRAR`, `ADMISSIONS_OFFICER`,
+  `REGISTRATION_OFFICER`, `FINANCE_OFFICER`, `RECORDS_OFFICER`).
+- The permission matrix is stored in `SystemSetting`
+  (`registrar.permissions`) with safe defaults; existing registrar accounts
+  without a sub-role are treated as `SENIOR_REGISTRAR`.
+- Registrar routes enforce granular permissions (admissions, registrations,
+  students, finance, semesters, documents, notifications, dashboard).
+- Admin endpoints:
+  - `GET /api/registrar/permissions`
+  - `PUT /api/registrar/permissions`
+  - `PUT /api/registrar/users/:userId/registrar-role`
+- Admin UI: `/admin/registrar-access` (linked as “Registrar Access”).
 
 ---
 
@@ -226,6 +245,9 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - `POST /api/registrar/students/:studentId/graduate`
 - `POST /api/registrar/students/bulk-progress`
 - `GET /api/registrar/dashboard/stats`
+- `GET /api/registrar/permissions`
+- `PUT /api/registrar/permissions` (Admin)
+- `PUT /api/registrar/users/:userId/registrar-role` (Admin)
 
 ### Sections / Optimization
 - `GET /api/sections`
@@ -233,13 +255,14 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 
 ---
 
-## 🗄️ DATABASE ADDITIONS IN PHASE 0
+## 🗄️ DATABASE ADDITIONS
 
 - `SystemSetting` — key/value JSON policy configuration.
 - `RegistrationCourse.sectionId` — optional section choice; relation to
   `Section.registrationCourses`.
 - Migration `20261212091301_add_system_settings`
 - Migration `20261212091634_add_registration_section`
+- Migration `20261212132000_add_registrar_roles` (`User.registrarRole`)
 
 No historical records were deleted or rewritten by these migrations.
 
@@ -250,7 +273,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 68 node:test tests
+npm test           # 75 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend
@@ -268,6 +291,5 @@ To inspect data: `cd backend && npx prisma studio`.
 - `npm run seed` upserts demo records; do not run it against production data.
 - Optional property tests listed in `.kiro/specs/sis-lifecycle/tasks.md` are
   being tracked separately; the current suite uses focused unit tests.
-- Remaining master-prompt scope (later phases): warnings/exit exams,
-  configurable registrar roles/permissions, reporting, Ministry integration
-  readiness, and security hardening.
+- Remaining master-prompt scope (later phases): warnings/exit exams, reporting,
+  Ministry integration readiness, and security hardening.

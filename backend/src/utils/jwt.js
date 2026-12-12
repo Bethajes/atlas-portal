@@ -1,9 +1,10 @@
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 
-const generateAccessToken = (id, role, adminRole = null) => {
+const generateAccessToken = (id, role, adminRole = null, registrarRole = null) => {
   const payload = { id, role };
   if (adminRole != null) payload.adminRole = adminRole;
+  if (registrarRole != null) payload.registrarRole = registrarRole;
   return jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '15m' });
 };
 

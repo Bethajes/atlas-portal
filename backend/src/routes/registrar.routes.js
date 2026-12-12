@@ -26,8 +26,18 @@ const {
   downloadStudentTranscriptDocument,
   downloadRegistrationSlipDocument,
 } = require('../controllers/document.controller');
-const { authenticateToken: protect } = require('../middleware/auth.middleware');
+const {
+  getRegistrarPermissionConfig,
+  updateRegistrarPermissionConfig,
+  assignRegistrarRole,
+} = require('../controllers/registrarAccess.controller');
+const { authenticateToken: protect, authorizeRoles } = require('../middleware/auth.middleware');
 const { allowRoles } = require('../middleware/role.middleware');
+const {
+  requireRegistrarPermission,
+  requireRegistrationDecisionPermission,
+  requireAdmissionsDecisionPermission,
+} = require('../middleware/registrarPermission.middleware');
 const upload = require('../utils/upload');
 
 // Public routes (admissions)
@@ -43,39 +53,44 @@ router.use(protect);
 // Registrar/Admin only routes
 router.use(allowRoles('REGISTRAR', 'ADMIN'));
 
+// Registrar access configuration (admin-managed)
+router.get('/permissions', getRegistrarPermissionConfig);
+router.put('/permissions', authorizeRoles('ADMIN'), updateRegistrarPermissionConfig);
+router.put('/users/:userId/registrar-role', authorizeRoles('ADMIN'), assignRegistrarRole);
+
 // Dashboard
-router.get('/dashboard/stats', getDashboardStats);
+router.get('/dashboard/stats', requireRegistrarPermission('dashboard.view'), getDashboardStats);
 
 // Semester management — static paths before parameterized ones
-router.put('/semesters/close-registration', closeSemesterRegistration);
-router.put('/semesters/:id/open-registration', openSemesterRegistration);
+router.put('/semesters/close-registration', requireRegistrarPermission('semesters.manage'), closeSemesterRegistration);
+router.put('/semesters/:id/open-registration', requireRegistrarPermission('semesters.manage'), openSemesterRegistration);
 
 // Fee management
-router.post('/fee-structures', createFeeStructure);
-router.post('/invoices/generate', generateInvoice);
-router.post('/payments', recordPayment);
-router.put('/payments/:id/verify', verifyPaymentProof);
+router.post('/fee-structures', requireRegistrarPermission('finance.manage'), createFeeStructure);
+router.post('/invoices/generate', requireRegistrarPermission('finance.manage'), generateInvoice);
+router.post('/payments', requireRegistrarPermission('finance.manage'), recordPayment);
+router.put('/payments/:id/verify', requireRegistrarPermission('finance.manage'), verifyPaymentProof);
 
 // Registration management
-router.get('/registrations/pending', getPendingRegistrations);
-router.get('/registrations/:id/slip/document', downloadRegistrationSlipDocument);
-router.put('/registrations/:id/approve', approveRegistrationWithCourses);
-router.put('/registrations/:id/status', updateRegistrationStatus);
+router.get('/registrations/pending', requireRegistrarPermission('registrations.view'), getPendingRegistrations);
+router.get('/registrations/:id/slip/document', requireRegistrarPermission('documents.download'), downloadRegistrationSlipDocument);
+router.put('/registrations/:id/approve', requireRegistrarPermission('registrations.approve'), approveRegistrationWithCourses);
+router.put('/registrations/:id/status', requireRegistrationDecisionPermission, updateRegistrationStatus);
 
 // Admissions management
-router.get('/admissions', getApplications);
-router.put('/admissions/:id/process', processApplication);
+router.get('/admissions', requireRegistrarPermission('admissions.view'), getApplications);
+router.put('/admissions/:id/process', requireAdmissionsDecisionPermission, processApplication);
 
 // Students — static paths MUST come before parameterized ones
-router.get('/students', getStudents);
-router.get('/students/unpaid', getUnpaidStudents);
-router.post('/students/bulk-progress', bulkProgressHandler);
+router.get('/students', requireRegistrarPermission('students.view'), getStudents);
+router.get('/students/unpaid', requireRegistrarPermission('finance.view'), getUnpaidStudents);
+router.post('/students/bulk-progress', requireRegistrarPermission('students.progress'), bulkProgressHandler);
 
 // Lifecycle management (parameterized — must be after static routes above)
-router.post('/students/:studentId/progress', progressStudentHandler);
-router.post('/students/:studentId/graduate', graduateStudentHandler);
-router.get('/students/:studentId/graduation-check', checkGraduationHandler);
-router.get('/students/:studentId/academic-record/document', downloadStudentAcademicRecordDocument);
-router.get('/students/:studentId/transcript/document', downloadStudentTranscriptDocument);
+router.post('/students/:studentId/progress', requireRegistrarPermission('students.progress'), progressStudentHandler);
+router.post('/students/:studentId/graduate', requireRegistrarPermission('students.graduate'), graduateStudentHandler);
+router.get('/students/:studentId/graduation-check', requireRegistrarPermission('students.view'), checkGraduationHandler);
+router.get('/students/:studentId/academic-record/document', requireRegistrarPermission('documents.download'), downloadStudentAcademicRecordDocument);
+router.get('/students/:studentId/transcript/document', requireRegistrarPermission('documents.download'), downloadStudentTranscriptDocument);
 
 module.exports = router;
