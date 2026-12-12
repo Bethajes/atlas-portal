@@ -127,6 +127,18 @@ const DEFAULT_SETTINGS = {
     value: 50,
     description: 'Minimum score (percentage) required to pass the exit exam when a numeric score is recorded.',
   },
+  'integration.ministry.enabled': {
+    value: false,
+    description: 'Enable Ministry of Education integration workflows. Keep disabled until official endpoints/credentials are authorized.',
+  },
+  'integration.ministry.baseUrl': {
+    value: '',
+    description: 'Configured Ministry of Education API base URL (set only after institutional authorization).',
+  },
+  'integration.ministry.authMode': {
+    value: 'NONE',
+    description: 'Authentication mode for Ministry integration (e.g. NONE, API_KEY, OAUTH2). Placeholder until official spec is confirmed.',
+  },
   'registrar.permissions': {
     value: DEFAULT_REGISTRAR_PERMISSION_MATRIX,
     description: 'Configurable permission matrix for registrar sub-roles.',

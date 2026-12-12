@@ -21,6 +21,7 @@ const registrationRoutes = require('./src/routes/registration.routes');
 const adminRoutes = require('./src/routes/admin.routes');
 const sectionRoutes = require('./src/routes/section.routes');
 const reportsRoutes = require('./src/routes/reports.routes');
+const integrationRoutes = require('./src/routes/integration.routes');
 const { getPrograms } = require('./src/controllers/academic.controller');
 
 
@@ -87,6 +88,7 @@ app.use('/api/registration', registrationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/sections', sectionRoutes);
 app.use('/api/reports', reportsRoutes);
+app.use('/api/integrations', integrationRoutes);
 // Alias endpoint for clients expecting /api/programs
 app.get('/api/programs', getPrograms);
 // 4. Utility Routes

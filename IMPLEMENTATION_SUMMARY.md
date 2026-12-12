@@ -33,6 +33,11 @@ Phase 5 adds operational reporting: live summary/students/enrollments/admissions
 finance/grades reports with JSON and CSV export (`/api/reports/*`) and a reports
 page for admin/registrar.
 
+Phase 6 adds Ministry integration readiness (not live integration): IntegrationLog
+schema, config keys, admin readiness/log endpoints, and a safe prepare-sync path
+that records intent and never calls external Ministry APIs without official
+endpoints/credentials/spec.
+
 ---
 
 ## Phase 1 Documents (2026-12-12)
@@ -71,7 +76,7 @@ For full details and test credentials, see `SYSTEM_STATUS.md`.
   transactional promotion/graduation, audit logging, probation handling.
 - Section optimization: real `/api/sections/optimization` analysis; demo mocks
   and fake apply actions removed.
-- Tests: 83 backend `node:test` tests; frontend remains 82/82; production build
+- Tests: 85 backend `node:test` tests; frontend remains 82/82; production build
   passes.
 
 **Phase 0 migrations**

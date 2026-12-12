@@ -461,6 +461,7 @@ model User {
   notificationPreference NotificationPreference?
   warningsIssued     AcademicWarning[]    @relation("WarningIssuedBy")
   exitExamsRecorded  ExitExamRecord[]     @relation("ExitExamRecordedBy")
+  integrationLogsTriggered IntegrationLog[] @relation("IntegrationTriggeredBy")
 
   @@index([institutionalEmail])
   @@index([role])
@@ -538,6 +539,29 @@ model ExitExamRecord {
   @@unique([studentId, attemptNumber])
   @@index([studentId])
   @@index([status])
+}
+
+model IntegrationLog {
+  id            String               @id @default(uuid())
+  provider      IntegrationProvider
+  action        String
+  direction     IntegrationDirection @default(OUTBOUND)
+  status        IntegrationStatus    @default(PENDING)
+  referenceType String?
+  referenceId   String?
+  requestPayload Json?
+  responsePayload Json?
+  errorMessage  String?
+  attemptCount  Int                  @default(1)
+  triggeredById String?
+  createdAt     DateTime             @default(now())
+  triggeredBy   User?                @relation("IntegrationTriggeredBy", fields: [triggeredById], references: [id], onDelete: SetNull)
+
+  @@index([provider])
+  @@index([status])
+  @@index([action])
+  @@index([createdAt])
+  @@index([referenceType, referenceId])
 }
 
 model AuditLog {
@@ -743,6 +767,22 @@ enum ExitExamStatus {
   PASSED
   FAILED
   EXEMPT
+}
+
+enum IntegrationProvider {
+  MINISTRY_OF_EDUCATION
+}
+
+enum IntegrationDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum IntegrationStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  SKIPPED
 }
 
 enum SemesterType {

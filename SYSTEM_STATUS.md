@@ -11,7 +11,7 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 83 passing |
+| Backend unit tests (`cd backend && npm test`) | 85 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
@@ -108,7 +108,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 83 `node:test` tests covering admissions helpers, registration, warnings, and exit exams
+- Backend: 85 `node:test` tests covering admissions helpers, registration, warnings, and exit exams
   validation, approval idempotency, prerequisites, grading boundaries,
   registration windows, promotion, probation, graduation, documents,
   notification ownership/validation, and registrar permissions.
@@ -301,6 +301,12 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Supports JSON (default) and CSV export (`?format=csv`) for offline analysis.
 - Frontend reports page at `/admin/reports` and `/registrar/reports` (live table + CSV download).
 
+### Phase 6 (Ministry integration readiness)
+- Additive migration `20261212170000_add_integration_logs` (`IntegrationLog` + enums).
+- Integration-readiness service (`backend/src/services/integration.service.js`): config/status, integration log storage, and safe `prepareMinistrySync` that **never calls external Ministry APIs**. Unsupported/unconfigured integrations are logged as SKIPPED/PENDING with reason.
+- Admin endpoints (`/api/integrations/ministry/readiness`, `/api/integrations/logs`, `/api/integrations/ministry/prepare-sync`) for readiness checks and audit/log visibility.
+- Config keys: `integration.ministry.enabled` (default false), `integration.ministry.baseUrl`, `integration.ministry.authMode`. Real Ministry endpoints/credentials/spec remain required before live exchange.
+
 No historical records were deleted or rewritten by these migrations.
 
 ---
@@ -310,7 +316,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 83 node:test tests
+npm test           # 85 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend
