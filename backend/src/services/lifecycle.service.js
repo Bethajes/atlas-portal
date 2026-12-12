@@ -205,9 +205,19 @@ async function progressStudent(studentId, performedBy) {
   const completedCredits = record.earnedCredits;
   const cgpa = record.cgpa;
 
+  const notifyProbation = async (reason) => {
+    await sendNotification(
+      student.userId,
+      'Academic Probation',
+      `${reason}. Completed credits: ${completedCredits}/${minCredits}; CGPA: ${cgpa.toFixed(2)}. Please contact the registrar's office about your academic standing.`,
+      'WARNING',
+    );
+  };
+
   if (completedCredits < minCredits) {
     if (cgpa < minCGPA) {
       await prisma.student.update({ where: { id: studentId }, data: { status: 'PROBATION' } });
+      await notifyProbation(`You have been placed on academic probation. Insufficient credits: ${completedCredits}/${minCredits}`);
     }
     return {
       promoted: false,
@@ -220,6 +230,7 @@ async function progressStudent(studentId, performedBy) {
 
   if (cgpa < minCGPA) {
     await prisma.student.update({ where: { id: studentId }, data: { status: 'PROBATION' } });
+    await notifyProbation(`You have been placed on academic probation. CGPA ${cgpa.toFixed(2)} is below the minimum ${minCGPA.toFixed(2)}`);
     return {
       promoted: false,
       reason: `CGPA ${cgpa.toFixed(2)} below minimum ${minCGPA.toFixed(2)}`,

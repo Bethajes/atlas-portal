@@ -2,6 +2,7 @@ const prisma = require('../services/prisma');
 const crypto = require('crypto');
 const { GRADE_POINTS, isValidLetterGrade, applyFinalGrade } = require('../services/grading.service');
 const { getNumberSetting } = require('../services/settings.service');
+const { sendNotification } = require('../services/notification.service');
 
 // ─── SCHEDULE CONFLICT DETECTION ──────────────────────────────
 const checkScheduleConflicts = async (instructorId, schedules, excludeSectionId = null, semesterId = null) => {
@@ -631,7 +632,13 @@ const assignGrade = async (req, res) => {
 
     const section = await prisma.section.findUnique({
       where: { id: sectionId },
-      select: { id: true, courseId: true, semesterId: true, instructorId: true },
+      select: {
+        id: true,
+        courseId: true,
+        semesterId: true,
+        instructorId: true,
+        course: { select: { code: true } },
+      },
     });
     if (!section) {
       return res.status(404).json({ success: false, message: 'Section not found' });
@@ -648,6 +655,7 @@ const assignGrade = async (req, res) => {
     // Ensure student is enrolled in this section
     const existing = await prisma.sectionEnrollment.findUnique({
       where: { studentId_sectionId: { studentId, sectionId } },
+      include: { student: { select: { userId: true } } },
     });
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Student is not enrolled in this section' });
@@ -661,6 +669,15 @@ const assignGrade = async (req, res) => {
       score: grade !== undefined ? parseFloat(grade) : undefined,
       letterGrade: letterGrade || undefined,
     });
+
+    if (existing.student?.userId) {
+      await sendNotification(
+        existing.student.userId,
+        result.passed ? 'Grade Posted' : 'Grade Posted — Review Required',
+        `Your final grade for ${section.course?.code || 'a course'} is ${result.letterGrade || result.score}. Your CGPA is now ${Number(result.cgpa || 0).toFixed(2)}.`,
+        result.passed ? 'SUCCESS' : 'WARNING',
+      );
+    }
 
     return res.status(200).json({
       success: true,

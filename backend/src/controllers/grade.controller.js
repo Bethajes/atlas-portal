@@ -5,6 +5,7 @@ const {
   applyFinalGrade,
   scoreToGrade,
 } = require('../services/grading.service');
+const { sendNotification } = require('../services/notification.service');
 
 const getMyGrades = async (req, res) => {
   try {
@@ -119,12 +120,24 @@ const enterFinalGrade = async (req, res) => {
         },
       });
 
-      return applied;
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: { code: true },
+      });
+
+      return { ...applied, courseCode: course?.code || null };
     });
 
     if (result.notEnrolled) {
       return res.status(404).json({ success: false, message: 'Enrollment not found' });
     }
+
+    await sendNotification(
+      studentUserId,
+      result.passed ? 'Grade Posted' : 'Grade Posted — Review Required',
+      `Your final grade for ${result.courseCode || 'a course'} is ${result.letterGrade} (${result.score}). Your CGPA is now ${Number(result.cgpa || 0).toFixed(2)}.`,
+      result.passed ? 'SUCCESS' : 'WARNING',
+    );
 
     return res.status(200).json({
       success: true,

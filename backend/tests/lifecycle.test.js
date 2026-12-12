@@ -55,6 +55,7 @@ function gradeRow({ courseId, credits = 3, letterGrade = 'A', score = 95 }) {
 function makeStudent(overrides = {}) {
   return {
     id: 'student-1',
+    userId: 'user-1',
     programId: 'program-1',
     status: 'ACTIVE',
     currentYear: 1,
@@ -215,15 +216,23 @@ test('progressStudent sets probation when credits and CGPA are both below policy
   patch(t, prisma.academicSemester, 'findFirst', async () => ({ id: 'sem1', type: 'FALL' }));
 
   let updateData = null;
+  let notificationData = null;
   patch(t, prisma.student, 'update', async ({ data }) => {
     updateData = data;
     return makeStudent({ status: 'PROBATION' });
+  });
+  patch(t, prisma.notification, 'create', async ({ data }) => {
+    notificationData = data;
+    return data;
   });
 
   const result = await progressStudent('student-1', 'registrar-1');
 
   assert.equal(result.promoted, false);
   assert.equal(updateData.status, 'PROBATION');
+  assert.equal(notificationData.userId, 'user-1');
+  assert.equal(notificationData.type, 'WARNING');
+  assert.match(notificationData.title, /Probation/);
   assert.match(result.reason, /Insufficient credits/);
 });
 

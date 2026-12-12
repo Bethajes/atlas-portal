@@ -119,10 +119,20 @@ export default function StudentPortalLayout({ children, eyebrow, title, subtitle
   const markRead = async (id) => {
     try {
       await api.put(`/users/notifications/${id}/read`);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     } catch {
-      setNotifications((prev) => prev);
+      // Keep the unread state if the server did not confirm the update.
     }
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+  };
+
+  const markAllRead = async () => {
+    if (unreadCount === 0) return;
+    try {
+      await api.put('/users/notifications/read-all');
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch {
+      // Keep the current state if the request fails.
+    }
   };
 
   const sidebarContent = (
@@ -261,8 +271,19 @@ export default function StudentPortalLayout({ children, eyebrow, title, subtitle
                   <div className="absolute right-0 mt-2 w-[22rem] max-w-[80vw] overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl">
                     <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-700">
                       <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</div>
-                      <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
+                      <div className="flex items-center gap-3">
+                        <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
+                        </div>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={markAllRead}
+                            className="text-xs font-semibold text-brand-700 dark:text-brand-300 hover:text-brand-800 dark:hover:text-brand-200 transition"
+                          >
+                            Mark all read
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div className="max-h-72 overflow-auto">

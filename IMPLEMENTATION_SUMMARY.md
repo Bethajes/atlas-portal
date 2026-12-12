@@ -1,6 +1,16 @@
 # 🎓 IMPLEMENTATION SUMMARY
 
-## Phase 1 Documents (Current — 2026-12-12)
+## Phase 2 Notifications (Current — 2026-12-12)
+
+Phase 2 hardens in-app notifications: recipient/type validation, owner-scoped
+read updates, unread-count and mark-all-read endpoints, list filters/metadata,
+and student notifications for probation placement and posted final grades. The
+student portal dropdown now supports mark-all-read and only reflects confirmed
+server updates.
+
+---
+
+## Phase 1 Documents (2026-12-12)
 
 Phase 1 adds server-generated printable documents without changing the Phase 0
 data model. `document.service.js` renders escaped HTML from live grading and
@@ -34,7 +44,7 @@ For full details and test credentials, see `SYSTEM_STATUS.md`.
   transactional promotion/graduation, audit logging, probation handling.
 - Section optimization: real `/api/sections/optimization` analysis; demo mocks
   and fake apply actions removed.
-- Tests: 60 backend `node:test` tests; frontend remains 82/82; production build
+- Tests: 68 backend `node:test` tests; frontend remains 82/82; production build
   passes.
 
 **Phase 0 migrations**
@@ -390,7 +400,7 @@ backend/prisma/migrations/
 ## ✅ TESTING CHECKLIST
 
 Automated (Phase 0):
-- ✅ Backend `npm test` — 60 node:test tests pass
+- ✅ Backend `npm test` — 68 node:test tests pass
 - ✅ Frontend `npm test` — 82 tests in 19 files pass
 - ✅ Frontend `npm run build` passes
 - ✅ Backend syntax checks pass

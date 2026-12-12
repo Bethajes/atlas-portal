@@ -3,7 +3,7 @@
 **Institution:** New Generation University College (NGU)  
 **Canonical email domain:** `@ngu.edu.et`  
 **Legacy login aliases:** `@atlas.edu` / `@atlas.edu.et` remain valid for seeded/demo accounts  
-**Last updated:** 2026-12-12 — Phase 0 stabilization + Phase 1 documents
+**Last updated:** 2026-12-12 — Phase 0 stabilization + Phase 1 documents + Phase 2 notifications
 
 ---
 
@@ -11,7 +11,7 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 60 passing |
+| Backend unit tests (`cd backend && npm test`) | 68 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
@@ -19,7 +19,8 @@
 
 Phase 0 focused on correctness and policy enforcement without rebuilding the
 existing application or deleting historical records. Phase 1 adds server-generated
-printable official documents from the same live records.
+printable official documents from the same live records. Phase 2 hardens
+notifications and adds probation/grade-posted events.
 
 ---
 
@@ -106,9 +107,10 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 60 `node:test` tests covering admissions helpers, registration
+- Backend: 68 `node:test` tests covering admissions helpers, registration
   validation, approval idempotency, prerequisites, grading boundaries,
-  registration windows, promotion, probation, graduation, and documents.
+  registration windows, promotion, probation, graduation, documents, and
+  notification ownership/validation.
 - Frontend suite remains green (82 tests) and the production build passes.
 - Added `npm test` to the backend package.
 
@@ -131,6 +133,25 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
   inactive registrar “Academic Record” button now downloads the document).
 - Documents are generated HTML that can be printed or saved as PDF in the
   browser; no sample/static document data is used.
+
+---
+
+## 🎯 PHASE 2 CHANGES — NOTIFICATIONS
+
+- Notification writes validate recipient, title, message, and type
+  (`INFO`, `SUCCESS`, `WARNING`, `ERROR`).
+- Read-state changes are scoped to the current user; another user cannot mark
+  someone else’s notification read.
+- New endpoints:
+  - `GET /api/users/notifications/unread-count`
+  - `PUT /api/users/notifications/read-all`
+- `GET /api/users/notifications` supports `limit` and `unreadOnly` and returns
+  unread metadata.
+- Academic events now notify students: probation placement, promotion,
+  graduation (existing), registration submitted/approved/rejected (existing),
+  and final grades posted through instructor/grade entry.
+- The student portal notification dropdown includes “Mark all read” and only
+  updates local state after the server confirms.
 
 ---
 
@@ -173,6 +194,12 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - `POST /api/auth/register` → **403 (self-registration disabled)**
 - `POST /api/auth/change-password`
 - `GET /api/auth/me`
+
+### Notifications
+- `GET /api/users/notifications`
+- `GET /api/users/notifications/unread-count`
+- `PUT /api/users/notifications/read-all`
+- `PUT /api/users/notifications/:id/read`
 
 ### Student Documents
 - `GET /api/student/academic-record/document`
@@ -223,7 +250,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 60 node:test tests
+npm test           # 68 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend
@@ -241,6 +268,6 @@ To inspect data: `cd backend && npx prisma studio`.
 - `npm run seed` upserts demo records; do not run it against production data.
 - Optional property tests listed in `.kiro/specs/sis-lifecycle/tasks.md` are
   being tracked separately; the current suite uses focused unit tests.
-- Remaining master-prompt scope (later phases): expanded notifications,
-  warnings/exit exams, configurable registrar roles/permissions, reporting,
-  Ministry integration readiness, and security hardening.
+- Remaining master-prompt scope (later phases): warnings/exit exams,
+  configurable registrar roles/permissions, reporting, Ministry integration
+  readiness, and security hardening.
