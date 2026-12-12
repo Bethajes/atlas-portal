@@ -155,15 +155,13 @@ function EligibilityBanner({ eligibility }) {
 
 // ─── CreditWarningBanner ──────────────────────────────────────
 
-const MAX_CREDITS = 24; // adjust to match your institution's rule
-
-function CreditWarningBanner({ totalCredits }) {
-  if (!totalCredits || totalCredits <= MAX_CREDITS) return null;
+function CreditWarningBanner({ totalCredits, maxCredits }) {
+  if (!totalCredits || !maxCredits || totalCredits <= maxCredits) return null;
   return (
     <div className="bg-orange-50 border border-orange-200 rounded-xl px-5 py-3.5 flex items-center gap-3">
       <AlertCircle className="w-4 h-4 text-orange-600 shrink-0" />
       <p className="text-xs text-orange-800">
-        <span className="font-bold">Credit overload:</span> {totalCredits} credits exceeds the {MAX_CREDITS}-credit limit. Please contact your advisor before confirming.
+        <span className="font-bold">Credit overload:</span> {totalCredits} credits exceeds the {maxCredits}-credit limit. Reduce your selection before confirming.
       </p>
     </div>
   );
@@ -173,35 +171,112 @@ function CreditWarningBanner({ totalCredits }) {
 
 const COURSE_COLS = ['Course', 'Instructor', 'Credits', 'Section', 'Status'];
 
-function CourseRow({ c, idx }) {
+function courseBlockReason(c) {
+  if (c.alreadyCompleted) return 'Already completed';
+  if (c.alreadyEnrolled) return 'Already enrolled';
+  if (c.prerequisiteMet === false) {
+    const codes = (c.prerequisites ?? []).map(p => p.code).filter(Boolean).join(', ');
+    return codes ? `Missing prerequisite: ${codes}` : 'Prerequisite not met';
+  }
+  return null;
+}
+
+const STATUS_BADGE = {
+  Enrolled:  'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Selected:  'bg-brand-50 text-brand-700 border-brand-200',
+  Completed: 'bg-violet-50 text-violet-700 border-violet-200',
+  Blocked:   'bg-red-50 text-red-700 border-red-200',
+  Pending:   'bg-amber-50 text-amber-700 border-amber-200',
+};
+
+function CourseRow({ c, selectable, selected, sectionId, onToggle, onSectionChange }) {
+  const blocked = courseBlockReason(c);
+  const disabled = !selectable || Boolean(blocked);
+  const sections = c.sections ?? [];
+  const chosen = sections.find(s => s.id === sectionId) ?? sections[0] ?? null;
+  const statusLabel = c.alreadyEnrolled
+    ? 'Enrolled'
+    : c.alreadyCompleted
+      ? 'Completed'
+      : blocked
+        ? 'Blocked'
+        : selected
+          ? 'Selected'
+          : 'Pending';
+
   return (
-    <tr className={`transition-colors ${c.alreadyEnrolled ? 'bg-emerald-50/30' : 'hover:bg-brand-50/20'}`}>
-      {idx !== undefined && (
-        <td className="px-5 py-3.5 text-xs text-gray-400 tabular-nums">{idx + 1}</td>
+    <tr className={`transition-colors ${
+      c.alreadyEnrolled || selected ? 'bg-emerald-50/30' : 'hover:bg-brand-50/20'
+    }`}>
+      {selectable && (
+        <td className="pl-5 pr-0 py-3.5 align-top">
+          <input
+            type="checkbox"
+            checked={Boolean(selected)}
+            disabled={disabled}
+            onChange={(event) => onToggle?.(c.courseId, event.target.checked)}
+            aria-label={`Select ${c.code}`}
+            className="mt-1 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500 disabled:opacity-40 disabled:cursor-not-allowed"
+          />
+        </td>
       )}
       <td className="px-5 py-3.5">
         <p className="text-sm font-semibold text-gray-900 leading-tight">{c.title}</p>
         <p className="text-[10px] text-gray-400 mt-0.5 font-mono">{c.code}</p>
+        {c.prerequisiteMet === false && (
+          <p className="text-[10px] text-red-600 mt-1 font-semibold">
+            Requires: {(c.prerequisites ?? []).map(p => p.code).filter(Boolean).join(', ') || 'prerequisite'}
+          </p>
+        )}
       </td>
       <td className="px-5 py-3.5 text-xs text-gray-600 font-medium">{c.instructor || '—'}</td>
       <td className="px-5 py-3.5 text-center text-sm font-bold text-gray-900">{c.credits}</td>
       <td className="px-5 py-3.5 text-xs text-gray-600">
-        {c.sections?.[0]
-          ? <span>{`Sec ${c.sections[0].name}`} <span className="text-gray-400">({c.sections[0].enrolledCount}/{c.sections[0].maxStudents})</span></span>
-          : <span className="italic text-gray-400">TBA</span>}
+        {selectable && !disabled ? (
+          <select
+            value={sectionId ?? ''}
+            onChange={(event) => onSectionChange?.(c.courseId, event.target.value || null)}
+            aria-label={`Section for ${c.code}`}
+            className="max-w-[170px] rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs font-medium text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          >
+            <option value="">Auto-assign</option>
+            {sections.map((section) => (
+              <option
+                key={section.id}
+                value={section.id}
+                disabled={!section.available && section.id !== sectionId}
+              >
+                {`Sec ${section.name} (${section.enrolledCount}/${section.maxStudents})`}
+              </option>
+            ))}
+          </select>
+        ) : sections.length === 0 ? (
+          <span className="italic text-gray-400">TBA</span>
+        ) : (
+          <span>
+            {chosen ? `Sec ${chosen.name}` : 'TBA'}
+            {chosen && (
+              <span className="text-gray-400"> ({chosen.enrolledCount}/{chosen.maxStudents})</span>
+            )}
+          </span>
+        )}
       </td>
       <td className="px-5 py-3.5">
-        {c.alreadyEnrolled
-          ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Enrolled</span>
-          : <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Pending</span>}
+        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${STATUS_BADGE[statusLabel]}`}>
+          {statusLabel}
+        </span>
       </td>
     </tr>
   );
 }
 
-function CourseTable({ title, icon, courses, accentClass, badgeClass, emptyText, collapsible }) {
+function CourseTable({
+  title, icon, courses, emptyText, collapsible,
+  selectable = false, selections = {}, onToggle, onSectionChange,
+}) {
   const [open, setOpen] = useState(true);
   const totalCredits = courses.reduce((s, c) => s + (c.credits ?? 0), 0);
+  const columns = selectable ? ['', ...COURSE_COLS] : COURSE_COLS;
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -235,13 +310,28 @@ function CourseTable({ title, icon, courses, accentClass, badgeClass, emptyText,
             <table className="w-full text-left">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">
-                  {COURSE_COLS.map(h => (
-                    <th key={h} className="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-wider">{h}</th>
+                  {columns.map((h, i) => (
+                    <th
+                      key={`${h}-${i}`}
+                      className="px-5 py-3 text-[10px] font-bold text-gray-400 uppercase tracking-wider"
+                    >
+                      {h}
+                    </th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {courses.map(c => <CourseRow key={c.courseId} c={c} />)}
+                {courses.map(c => (
+                  <CourseRow
+                    key={c.courseId}
+                    c={c}
+                    selectable={selectable}
+                    selected={Object.prototype.hasOwnProperty.call(selections, c.courseId)}
+                    sectionId={selections[c.courseId] ?? null}
+                    onToggle={onToggle}
+                    onSectionChange={onSectionChange}
+                  />
+                ))}
               </tbody>
             </table>
           </div>
@@ -254,7 +344,15 @@ function CourseTable({ title, icon, courses, accentClass, badgeClass, emptyText,
 // ─── RegistrationSlip ─────────────────────────────────────────
 
 function RegistrationSlip({ draft, data }) {
-  const courses = data?.courses ?? [];
+  const registeredCourses = (draft?.registrationCourse ?? []).map(rc => ({
+    courseId: rc.courseId,
+    code: rc.course?.code,
+    title: rc.course?.title,
+    credits: rc.course?.credits,
+    instructor: rc.instructor?.user?.name,
+    sections: rc.section ? [{ id: rc.section.id, name: rc.section.name }] : [],
+  }));
+  const courses = registeredCourses.length > 0 ? registeredCourses : (data?.courses ?? []);
   const regDate = draft?.registrationDate || draft?.createdAt;
 
   const statusConfig = {
@@ -403,10 +501,13 @@ function RegistrationSlip({ draft, data }) {
 // ─── Sidebar ──────────────────────────────────────────────────
 
 function RegistrationSidebar({
-  data, draft, regState, regOpen, isRegistered, alreadyAll, confirming, onConfirm, onViewSlip,
+  data, regState, regOpen, isRegistered, alreadyAll, confirming, onConfirm, onViewSlip,
+  selectedCount, selectedCredits,
 }) {
-  const totalCredits = data?.totalCredits ?? 0;
-  const overLimit    = totalCredits > MAX_CREDITS;
+  const maxCredits   = data?.policy?.maxCredits ?? 21;
+  const minCredits   = data?.policy?.minCredits ?? 0;
+  const overLimit    = selectedCredits > maxCredits;
+  const belowMin     = selectedCredits > 0 && selectedCredits < minCredits;
 
   return (
     <div className="space-y-4">
@@ -421,8 +522,8 @@ function RegistrationSidebar({
             { label: 'Program',         value: data?.student?.program?.name },
             { label: 'Academic Year',   value: `Year ${data?.student?.currentYear ?? '—'}` },
             { label: 'Semester',        value: data?.student?.currentSemester },
-            { label: 'Required Courses',value: (data?.courses ?? []).filter(c => c.isRequired).length },
-            { label: 'Total Credits',   value: `${totalCredits} cr` },
+            { label: 'Selected Courses',value: selectedCount },
+            { label: 'Total Credits',   value: `${selectedCredits} / ${maxCredits} cr` },
             { label: 'Reg. Status',     value: regState?.state ?? '—' },
           ].map(({ label, value }) => (
             <div key={label} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
@@ -433,16 +534,22 @@ function RegistrationSidebar({
                   : regState?.state === 'UPCOMING' ? 'text-brand-700'
                   : 'text-gray-500'
                   : label === 'Total Credits' && overLimit ? 'text-orange-600' : 'text-gray-900'
-              }`}>{value || '—'}</span>
+              }`}>{value ?? '—'}</span>
             </div>
           ))}
         </div>
+
+        {belowMin && (
+          <p className="mb-4 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Below the full-time load of {minCredits} credits. You can still submit, but the registrar may review it.
+          </p>
+        )}
 
         {/* Primary action */}
         {regOpen && !isRegistered && !alreadyAll && (
           <button
             onClick={onConfirm}
-            disabled={confirming || (data?.courses ?? []).length === 0 || overLimit}
+            disabled={confirming || selectedCount === 0 || overLimit}
             className="w-full flex items-center justify-center gap-2 bg-blue-700 text-white py-2.5 rounded-lg text-sm font-semibold hover:bg-blue-800 active:bg-blue-900 transition disabled:opacity-50 disabled:cursor-not-allowed"
             title={overLimit ? 'Cannot confirm: credit limit exceeded' : undefined}
           >
@@ -486,8 +593,8 @@ function RegistrationSidebar({
           <div>
             <p className="text-xs font-bold text-brand-700 mb-1.5">How Registration Works</p>
             <ul className="text-[11px] text-brand-700 space-y-1 leading-relaxed">
-              <li>• Courses are assigned by your program curriculum</li>
-              <li>• Click <strong>Confirm</strong> during the open window to enroll</li>
+              <li>• Choose courses and sections from your curriculum</li>
+              <li>• Click <strong>Confirm</strong> during the open window to submit</li>
               <li>• Registration is reviewed by the registrar's office</li>
               <li>• You'll be notified once your enrollment is approved</li>
             </ul>
@@ -523,11 +630,25 @@ function RegistrationSidebar({
 
 // ─── Main page ────────────────────────────────────────────────
 
+const hasSelection = (selections, courseId) =>
+  Object.prototype.hasOwnProperty.call(selections, courseId);
+
+function buildDefaultSelections(courses) {
+  const next = {};
+  for (const course of courses) {
+    if (course.alreadyEnrolled || course.alreadyCompleted || course.prerequisiteMet === false) continue;
+    const available = (course.sections ?? []).find(section => section.available);
+    next[course.courseId] = available?.id ?? null;
+  }
+  return next;
+}
+
 export default function StudentRegistration() {
   const [loading, setLoading]       = useState(true);
   const [confirming, setConfirming] = useState(false);
   const [data, setData]             = useState(null);
   const [draft, setDraft]           = useState(null);
+  const [selections, setSelections] = useState({});
   const [showSlip, setShowSlip]     = useState(false);
   const slipRef                     = useRef(null);
 
@@ -538,7 +659,11 @@ export default function StudentRegistration() {
         api.get('/registration/available-courses'),
         api.get('/registration/my-draft'),
       ]);
-      if (cRes.status === 'fulfilled') setData(cRes.value.data.data);
+      if (cRes.status === 'fulfilled') {
+        const payload = cRes.value.data.data;
+        setData(payload);
+        setSelections(buildDefaultSelections(payload?.courses ?? []));
+      }
       if (dRes.status === 'fulfilled') {
         const d = dRes.value.data.data;
         setDraft(d);
@@ -553,16 +678,55 @@ export default function StudentRegistration() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  const handleToggleCourse = (courseId, checked) => {
+    setSelections(prev => {
+      const next = { ...prev };
+      if (!checked) {
+        delete next[courseId];
+        return next;
+      }
+      const course = (data?.courses ?? []).find(c => c.courseId === courseId);
+      const available = (course?.sections ?? []).find(section => section.available);
+      next[courseId] = available?.id ?? null;
+      return next;
+    });
+  };
+
+  const handleSectionChange = (courseId, sectionId) => {
+    setSelections(prev => ({ ...prev, [courseId]: sectionId }));
+  };
+
   const handleConfirm = async () => {
+    const payload = Object.entries(selections).map(([courseId, sectionId]) => ({
+      courseId,
+      sectionId,
+    }));
+
+    if (payload.length === 0) {
+      toast.error('Select at least one course to register.');
+      return;
+    }
+
     setConfirming(true);
     try {
-      await api.post('/registration/confirm');
-      toast.success('Registration confirmed! Awaiting registrar review.');
+      const response = await api.post('/registration/confirm', { selections: payload });
+      const warning = response.data?.warnings?.[0]?.message;
+      toast.success(
+        warning
+          ? `Registration submitted. Note: ${warning}`
+          : 'Registration confirmed! Awaiting registrar review.'
+      );
       await fetchData();
       // Scroll to slip once shown
       setTimeout(() => slipRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
     } catch (e) {
-      toast.error(e.response?.data?.message || 'Failed to confirm registration. Please try again.');
+      const errorData = e.response?.data;
+      const firstError = errorData?.errors?.[0]?.message;
+      toast.error(
+        firstError
+          ? `${errorData?.message || 'Registration failed.'} ${firstError}`
+          : errorData?.message || 'Failed to confirm registration. Please try again.'
+      );
     } finally {
       setConfirming(false);
     }
@@ -580,9 +744,14 @@ export default function StudentRegistration() {
   const courses     = data?.courses ?? [];
   const required    = courses.filter(c => c.isRequired);
   const electives   = courses.filter(c => !c.isRequired);
+  const maxCredits  = data?.policy?.maxCredits ?? 21;
+  const selectedCourses = courses.filter(c => hasSelection(selections, c.courseId));
+  const selectedCredits = selectedCourses.reduce((sum, c) => sum + Number(c.credits || 0), 0);
+  const isRegistered = !!draft && draft.status !== 'DRAFT';
+  const selectable      = !isRegistered && regOpen;
   /** True only when ALL courses across required+elective are already enrolled */
   const alreadyAll  = courses.length > 0 && courses.every(c => c.alreadyEnrolled);
-  const isRegistered = !!draft && draft.status !== 'DRAFT';
+  const displayCredits = isRegistered ? (draft?.totalCredits ?? 0) : selectedCredits;
 
   if (loading) {
     return (
@@ -661,7 +830,7 @@ export default function StudentRegistration() {
 
         {/* Banners */}
         <EligibilityBanner eligibility={eligibility} />
-        <CreditWarningBanner totalCredits={data?.totalCredits} />
+        <CreditWarningBanner totalCredits={displayCredits} maxCredits={maxCredits} />
         <RegistrationStateBanner registration={regState} semester={data?.semester} />
 
         {/* Slip */}
@@ -680,6 +849,10 @@ export default function StudentRegistration() {
                 icon={<BookOpen className="w-4 h-4 text-brand-700" />}
                 courses={required}
                 emptyText="No curriculum courses are defined for your current year and semester."
+                selectable={selectable}
+                selections={selections}
+                onToggle={handleToggleCourse}
+                onSectionChange={handleSectionChange}
               />
               {electives.length > 0 && (
                 <CourseTable
@@ -688,18 +861,23 @@ export default function StudentRegistration() {
                   courses={electives}
                   emptyText="No elective courses available."
                   collapsible
+                  selectable={selectable}
+                  selections={selections}
+                  onToggle={handleToggleCourse}
+                  onSectionChange={handleSectionChange}
                 />
               )}
             </div>
 
             <RegistrationSidebar
               data={data}
-              draft={draft}
               regState={regState}
               regOpen={regOpen}
               isRegistered={isRegistered}
               alreadyAll={alreadyAll}
               confirming={confirming}
+              selectedCount={isRegistered ? (draft?.registrationCourse?.length ?? 0) : selectedCourses.length}
+              selectedCredits={displayCredits}
               onConfirm={handleConfirm}
               onViewSlip={handleViewSlip}
             />

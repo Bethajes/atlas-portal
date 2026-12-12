@@ -6,6 +6,33 @@ const {
   getRegistrationState,
   canStudentAttemptRegistration,
 } = require('../utils/registrationWindow');
+const {
+  getNumberSetting,
+  getBooleanSetting,
+} = require('../services/settings.service');
+const {
+  getMissingPrerequisites,
+  getCompletedCourseIds,
+} = require('../services/prerequisite.service');
+const {
+  RegistrationError,
+  getActiveSemester,
+  resolveCurriculumSelections,
+  validateRegistration,
+  submitRegistration,
+  getOutstandingPriorBalance,
+} = require('../services/registration.service');
+
+function sendRegistrationError(res, error) {
+  if (error instanceof RegistrationError) {
+    return res.status(error.statusCode).json({
+      success: false,
+      message: error.message,
+      ...(error.details || {}),
+    });
+  }
+  throw error;
+}
 
 /**
  * @desc    Get curriculum courses for student's current year/semester
@@ -30,7 +57,6 @@ const getAvailableCourses = asyncHandler(async (req, res) => {
   // Find the active semester (isActive=true) OR the nearest upcoming one
   let activeSemester = await prisma.academicSemester.findFirst({ where: { isActive: true } });
   if (!activeSemester) {
-    // Fall back to the next upcoming semester by registrationStart
     activeSemester = await prisma.academicSemester.findFirst({
       where: { registrationStart: { gte: new Date() } },
       orderBy: { registrationStart: 'asc' },
@@ -39,7 +65,7 @@ const getAvailableCourses = asyncHandler(async (req, res) => {
 
   const regState = getRegistrationState(activeSemester);
   const eligibility = canStudentAttemptRegistration(student);
-  const semType  = student.currentSemester;
+  const semType = student.currentSemester;
   const semNumber = semType === 'FALL' ? 1 : 2;
 
   const programCourses = await prisma.programCourse.findMany({
@@ -55,6 +81,7 @@ const getAvailableCourses = asyncHandler(async (req, res) => {
               instructor: { include: { user: { select: { name: true } } } },
               _count: { select: { enrollments: true } },
             },
+            orderBy: { name: 'asc' },
           },
         },
       },
@@ -66,32 +93,73 @@ const getAvailableCourses = asyncHandler(async (req, res) => {
     where: { studentId: student.id, section: activeSemester ? { semesterId: activeSemester.id } : {} },
     select: { sectionId: true, section: { select: { courseId: true } } },
   });
-  const enrolledCourseIds = new Set(existingEnrollments.map(e => e.section.courseId));
+  const enrolledCourseIds = new Set(existingEnrollments.map((e) => e.section.courseId));
 
-  const courses = programCourses.map(pc => ({
-    programCourseId: pc.id,
-    courseId: pc.course.id,
-    code: pc.course.code,
-    title: pc.course.title,
-    description: pc.course.description,
-    credits: pc.course.credits,
-    isRequired: pc.isRequired,
-    year: pc.year,
-    semester: pc.semester,
-    department: pc.course.department?.name,
-    instructor: pc.course.instructor?.user?.name || pc.course.sections?.[0]?.instructor?.user?.name || 'TBA',
-    sections: pc.course.sections.map(s => ({
-      id: s.id, name: s.name,
-      enrolledCount: s._count.enrollments,
-      maxStudents: s.maxStudents,
-      instructor: s.instructor?.user?.name || 'TBA',
-    })),
-    alreadyEnrolled: enrolledCourseIds.has(pc.course.id),
-  }));
+  const courseIds = programCourses.map((pc) => pc.courseId);
+  const [completedIds, missingPrerequisites, maxCredits, minCredits, requireFinancialClearance] =
+    await Promise.all([
+      getCompletedCourseIds(student.id),
+      getMissingPrerequisites(student.id, courseIds),
+      getNumberSetting('registration.maxCreditsPerSemester'),
+      getNumberSetting('registration.minCreditsPerSemester'),
+      getBooleanSetting('registration.requireFinancialClearance'),
+    ]);
 
-  const totalCredits = courses.reduce((s, c) => s + c.credits, 0);
+  const missingByCourse = new Map(missingPrerequisites.map((entry) => [entry.courseId, entry]));
+
+  let outstandingBalance = 0;
+  let financialHold = false;
+  if (requireFinancialClearance && activeSemester) {
+    const outstanding = await getOutstandingPriorBalance(student.id, activeSemester.id);
+    outstandingBalance = outstanding.total;
+    const grace = await getNumberSetting('registration.financialClearanceGraceAmount');
+    financialHold = outstanding.total > grace;
+  }
+
+  const courses = programCourses.map((pc) => {
+    const missing = missingByCourse.get(pc.courseId);
+    return {
+      programCourseId: pc.id,
+      courseId: pc.course.id,
+      code: pc.course.code,
+      title: pc.course.title,
+      description: pc.course.description,
+      credits: pc.course.credits,
+      isRequired: pc.isRequired,
+      year: pc.year,
+      semester: pc.semester,
+      department: pc.course.department?.name,
+      instructor:
+        pc.course.instructor?.user?.name ||
+        pc.course.sections?.[0]?.instructor?.user?.name ||
+        'TBA',
+      prerequisites: missing?.missing || [],
+      prerequisiteMet: !missing,
+      alreadyEnrolled: enrolledCourseIds.has(pc.course.id),
+      alreadyCompleted: completedIds.has(pc.course.id),
+      sections: pc.course.sections.map((s) => ({
+        id: s.id,
+        name: s.name,
+        enrolledCount: s._count.enrollments,
+        maxStudents: s.maxStudents,
+        available: s._count.enrollments < s.maxStudents,
+        instructor: s.instructor?.user?.name || 'TBA',
+      })),
+    };
+  });
+
+  const totalCredits = courses
+    .filter((course) => !course.alreadyCompleted && !course.alreadyEnrolled)
+    .reduce((sum, course) => sum + course.credits, 0);
 
   const windowOpen = regState.state === 'OPEN';
+  const eligibilityWithFinance = financialHold
+    ? {
+        ok: false,
+        reason: `Outstanding balance of ETB ${outstandingBalance.toFixed(2)} must be cleared before registering.`,
+      }
+    : eligibility;
+
   res.status(200).json({
     success: true,
     data: {
@@ -107,8 +175,11 @@ const getAvailableCourses = asyncHandler(async (req, res) => {
       },
       semester: activeSemester,
       registration: regState,
-      registrationEligibility: eligibility,
-      registrationOpen: windowOpen && eligibility.ok,
+      registrationEligibility: eligibilityWithFinance,
+      registrationOpen: windowOpen && eligibilityWithFinance.ok,
+      financialHold,
+      outstandingBalance,
+      policy: { maxCredits, minCredits, requireFinancialClearance },
       courses,
       totalCredits,
       semesterLabel: `Year ${student.currentYear} — Semester ${semNumber} (${semType})`,
@@ -154,9 +225,10 @@ const getMyDraft = asyncHandler(async (req, res) => {
     },
     include: {
       registrationCourse: {
-        include: { course: true },
+        include: { course: true, section: true },
       },
       invoice: true,
+      academicSemester: { select: { id: true, name: true, registrationStart: true, registrationEnd: true } },
     },
   });
 
@@ -173,100 +245,82 @@ const getMyDraft = asyncHandler(async (req, res) => {
  */
 const saveDraft = asyncHandler(async (req, res) => {
   const userId = req.user.id;
-  const { courseIds } = req.body;
+  const selections = req.body.selections || req.body.courseIds || [];
 
-  const student = await prisma.student.findUnique({
-    where: { userId },
-    include: { program: true },
-  });
-
+  const student = await prisma.student.findUnique({ where: { userId, }, select: { id: true } });
   if (!student) {
     return res.status(404).json({ success: false, message: 'Student profile not found' });
   }
 
-  const elig = canStudentAttemptRegistration(student);
-  if (!elig.ok) {
-    return res.status(403).json({ success: false, message: elig.reason });
-  }
-
-  const activeSemester = await prisma.academicSemester.findFirst({
-    where: { isActive: true },
-  });
-
-  if (!activeSemester) {
-    return res.status(400).json({ success: false, message: 'No active semester configured' });
-  }
-
-  const regState = getRegistrationState(activeSemester);
-  if (regState.state !== 'OPEN') {
-    return res.status(403).json({
-      success: false,
-      message: regState.message,
-      registration: regState,
-    });
-  }
-
-  // Calculate total credits
-  const selectedCourses = await prisma.course.findMany({
-    where: { id: { in: courseIds } },
-  });
-  const totalCredits = selectedCourses.reduce((sum, c) => sum + c.credits, 0);
-
-  // Use transaction to update/create draft and courses
-  const registration = await prisma.$transaction(async (tx) => {
-    // Check for existing registration
-    const existing = await tx.semesterRegistration.findUnique({
-      where: {
-        studentId_semesterId: {
-          studentId: student.id,
-          semesterId: activeSemester.id,
-        },
-      },
+  let validation;
+  try {
+    const semester = await getActiveSemester();
+    validation = await validateRegistration({
+      studentId: student.id,
+      semesterId: semester.id,
+      selections,
+      enforceWindow: true,
+      enforceCurriculum: true,
     });
 
-    if (existing && existing.status !== 'DRAFT') {
-      throw new Error(`Cannot update registration with status: ${existing.status}`);
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Registration draft does not satisfy academic policy.',
+        errors: validation.errors,
+        warnings: validation.warnings,
+      });
     }
 
-    const reg = await tx.semesterRegistration.upsert({
-      where: {
-        studentId_semesterId: {
-          studentId: student.id,
-          semesterId: activeSemester.id,
+    const registration = await prisma.$transaction(async (tx) => {
+      const existing = await tx.semesterRegistration.findUnique({
+        where: { studentId_semesterId: { studentId: student.id, semesterId: semester.id } },
+      });
+      if (existing && existing.status !== 'DRAFT' && existing.status !== 'REJECTED') {
+        throw new RegistrationError(`Cannot update registration with status: ${existing.status}`, 409);
+      }
+
+      const reg = await tx.semesterRegistration.upsert({
+        where: { studentId_semesterId: { studentId: student.id, semesterId: semester.id } },
+        update: {
+          totalCredits: validation.totalCredits,
+          status: 'DRAFT',
+          rejectionReason: null,
+          updatedAt: new Date(),
         },
-      },
-      update: {
-        totalCredits,
-        updatedAt: new Date(),
-      },
-      create: {
-        studentId: student.id,
-        semesterId: activeSemester.id,
-        academicYear: activeSemester.year.toString(),
-        totalCredits,
-        status: 'DRAFT',
-      },
+        create: {
+          id: crypto.randomUUID(),
+          studentId: student.id,
+          semesterId: semester.id,
+          academicYear: semester.year.toString(),
+          totalCredits: validation.totalCredits,
+          status: 'DRAFT',
+        },
+      });
+
+      await tx.registrationCourse.deleteMany({ where: { registrationId: reg.id } });
+      await tx.registrationCourse.createMany({
+        data: validation.courses.map((course) => ({
+          id: crypto.randomUUID(),
+          registrationId: reg.id,
+          courseId: course.courseId,
+          sectionId: course.sectionId,
+          status: 'ENROLLED',
+        })),
+      });
+
+      return reg;
     });
 
-    // Update selected courses
-    await tx.registrationCourse.deleteMany({
-      where: { registrationId: reg.id },
+    return res.status(200).json({
+      success: true,
+      registration,
+      warnings: validation.warnings,
+      data: { registration, warnings: validation.warnings },
     });
-
-    await tx.registrationCourse.createMany({
-      data: courseIds.map((courseId) => ({
-        registrationId: reg.id,
-        courseId,
-      })),
-    });
-
-    return reg;
-  });
-
-  res.status(200).json({
-    success: true,
-    registration,
-  });
+  } catch (error) {
+    return sendRegistrationError(res, error);
+  }
 });
 
 /**
@@ -291,220 +345,156 @@ const uploadReceiptAndSubmit = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Please upload a receipt file' });
   }
 
+  if (registration.status === 'APPROVED') {
+    return res.status(409).json({ success: false, message: 'Registration is already approved.' });
+  }
+
   const proofUrl = `/uploads/receipts/${req.file.filename}`;
 
-  // Use transaction to create invoice and payment
-  await prisma.$transaction(async (tx) => {
-    // 1. Create Invoice if not exists
-    let invoice = await tx.invoice.findFirst({
-      where: {
-        studentId: registration.studentId,
-        semesterId: registration.semesterId,
-      },
-    });
-
-    if (!invoice) {
-      // Get fee structure
-      const feeStructure = await tx.feeStructure.findFirst({
+  try {
+    await prisma.$transaction(async (tx) => {
+      let invoice = await tx.invoice.findFirst({
         where: {
-          programId: registration.student.programId,
-          semesterId: registration.semesterId,
-        },
-      });
-
-      if (!feeStructure) {
-        throw new Error('Fee structure not found for this program and semester');
-      }
-
-      invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber: `INV-${Date.now()}`,
           studentId: registration.studentId,
           semesterId: registration.semesterId,
-          feeStructureId: feeStructure.id,
-          totalAmount: feeStructure.totalFee,
-          paidAmount: 0,
-          dueAmount: feeStructure.totalFee,
-          dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          status: 'PENDING',
         },
       });
-    }
 
-    // 2. Create Payment Proof (store proof URL in notes since schema doesn't have proofUrl field)
-    await tx.payment.create({
-      data: {
-        studentId: registration.studentId,
-        invoiceId: invoice.id,
-        amount: invoice.totalAmount,
-        referenceNumber: `PROOF-${Date.now()}`,
-        status: 'PENDING',
-        notes: `proof:${proofUrl}`,
-      },
-    });
+      if (!invoice) {
+        const feeStructure = await tx.feeStructure.findFirst({
+          where: {
+            programId: registration.student.programId,
+            semesterId: registration.semesterId,
+          },
+        });
 
-    // 3. Update Registration status
-    await tx.semesterRegistration.update({
-      where: { id },
-      data: {
-        status: 'SUBMITTED',
-        invoiceId: invoice.id,
-      },
-    });
+        if (!feeStructure) {
+          throw new RegistrationError(
+            'Fee structure not found for this program and semester. Contact the registrar.',
+            400
+          );
+        }
 
-    // 4. Create Notification for Registrar
-    // (This would normally be a notification model, but for now we'll just log it)
-    await tx.auditLog.create({
-      data: {
-        userId,
-        action: 'SUBMIT_REGISTRATION',
-        resource: 'SemesterRegistration',
-        details: { registrationId: id, proofUrl },
-      },
+        invoice = await tx.invoice.create({
+          data: {
+            invoiceNumber: `INV-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+            studentId: registration.studentId,
+            semesterId: registration.semesterId,
+            feeStructureId: feeStructure.id,
+            totalAmount: feeStructure.totalFee,
+            paidAmount: 0,
+            dueAmount: feeStructure.totalFee,
+            dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            status: 'PENDING',
+          },
+        });
+      }
+
+      const reference = `PROOF-${crypto.randomUUID()}`;
+
+      await tx.payment.create({
+        data: {
+          studentId: registration.studentId,
+          invoiceId: invoice.id,
+          amount: invoice.totalAmount,
+          reference,
+          referenceNumber: reference,
+          status: 'PENDING',
+          proofUrl,
+          notes: 'Registration payment proof',
+        },
+      });
+
+      await tx.semesterRegistration.update({
+        where: { id },
+        data: {
+          status: 'SUBMITTED',
+          invoiceId: invoice.id,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'SUBMIT_REGISTRATION',
+          resource: 'SemesterRegistration',
+          details: { registrationId: id, proofUrl, invoiceId: invoice.id },
+        },
+      });
     });
+  } catch (error) {
+    return sendRegistrationError(res, error);
+  }
+
+  const reviewers = await prisma.user.findMany({
+    where: { role: { in: ['ADMIN', 'REGISTRAR'] } },
+    select: { id: true },
   });
+  await Promise.all(
+    reviewers.map((reviewer) =>
+      sendNotification(
+        reviewer.id,
+        'Registration Payment Proof Submitted',
+        `${registration.student.studentId} submitted a registration payment proof.`,
+        'INFO'
+      )
+    )
+  );
 
-  res.status(200).json({
+  return res.status(200).json({
     success: true,
     message: 'Registration submitted for approval',
   });
 });
 
 /**
- * @desc    Confirm registration — auto-enroll student in all curriculum courses for current year/semester
+ * @desc    Confirm registration — submit the student's selected courses
  * @route   POST /api/registration/confirm
  * @access  Private (Student)
  */
 const confirmRegistration = asyncHandler(async (req, res) => {
   const userId = req.user.id;
+  const selections = req.body?.selections || req.body?.courseIds || [];
 
   const student = await prisma.student.findUnique({
     where: { userId },
-    include: { program: true },
+    include: {
+      program: { select: { id: true, name: true } },
+    },
   });
   if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
 
-  const elig = canStudentAttemptRegistration(student);
-  if (!elig.ok) {
-    return res.status(403).json({ success: false, message: elig.reason });
-  }
+  try {
+    const semester = await getActiveSemester();
 
-  const activeSemester = await prisma.academicSemester.findFirst({ where: { isActive: true } });
-  if (!activeSemester) {
-    return res.status(400).json({ success: false, message: 'No active semester configured' });
-  }
+    // Backwards compatibility: when the client sends no selection, fall back to
+    // the curriculum courses that still have capacity.
+    const effectiveSelections =
+      selections.length > 0
+        ? selections
+        : await resolveCurriculumSelections(student, semester);
 
-  const regState = getRegistrationState(activeSemester);
-  if (regState.state !== 'OPEN') {
-    return res.status(403).json({
-      success: false,
-      message: regState.message,
-      registration: regState,
-    });
-  }
-
-  const semNumber = student.currentSemester === 'FALL' ? 1 : 2;
-
-  // Get curriculum courses
-  const programCourses = await prisma.programCourse.findMany({
-    where: { programId: student.programId, year: student.currentYear, semester: semNumber },
-    include: {
-      course: {
-        include: {
-          sections: { where: { semesterId: activeSemester.id }, take: 1 },
-        },
-      },
-    },
-  });
-
-  if (programCourses.length === 0) {
-    return res.status(400).json({ success: false, message: 'No curriculum courses found for your current year and semester' });
-  }
-
-  const totalCredits = programCourses.reduce((s, pc) => s + pc.course.credits, 0);
-
-  const result = await prisma.$transaction(async (tx) => {
-    // Upsert SemesterRegistration
-    const existing = await tx.semesterRegistration.findUnique({
-      where: { studentId_semesterId: { studentId: student.id, semesterId: activeSemester.id } },
-    });
-    if (existing && existing.status !== 'DRAFT') {
-      throw new Error(`Registration already ${existing.status.toLowerCase()}`);
+    if (effectiveSelections.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No registrable courses found for your current year and semester.',
+      });
     }
 
-    const reg = await tx.semesterRegistration.upsert({
-      where: { studentId_semesterId: { studentId: student.id, semesterId: activeSemester.id } },
-      update: { totalCredits, status: 'SUBMITTED', updatedAt: new Date() },
-      create: {
-        id: crypto.randomUUID(),
-        studentId: student.id,
-        semesterId: activeSemester.id,
-        academicYear: activeSemester.year.toString(),
-        totalCredits,
-        status: 'SUBMITTED',
-      },
+    const result = await submitRegistration(student.id, effectiveSelections);
+
+    return res.status(200).json({
+      success: true,
+      message: `Registration submitted: ${result.courses.length} courses, ${result.courses.reduce(
+        (sum, course) => sum + Number(course.credits || 0),
+        0
+      )} credits. Awaiting registrar approval.`,
+      warnings: result.warnings,
+      data: result,
     });
-
-    // Clear old registration courses
-    await tx.registrationCourse.deleteMany({ where: { registrationId: reg.id } });
-
-    // Add all curriculum courses
-    for (const pc of programCourses) {
-      await tx.registrationCourse.create({
-        data: {
-          id: crypto.randomUUID(),
-          registrationId: reg.id,
-          courseId: pc.courseId,
-        },
-      });
-
-      // Also enroll in the first available section
-      const section = pc.course.sections?.[0];
-      if (section) {
-        const alreadyEnrolled = await tx.sectionEnrollment.findUnique({
-          where: { studentId_sectionId: { studentId: student.id, sectionId: section.id } },
-        });
-        if (!alreadyEnrolled) {
-          await tx.sectionEnrollment.create({
-            data: {
-              id: crypto.randomUUID(),
-              studentId: student.id,
-              sectionId: section.id,
-              status: 'ENROLLED',
-            },
-          });
-        }
-      }
-
-      // Legacy enrollment
-      const alreadyLegacy = await tx.enrollment.findUnique({
-        where: { studentId_courseId_semesterId: { studentId: student.id, courseId: pc.courseId, semesterId: activeSemester.id } },
-      });
-      if (!alreadyLegacy) {
-        await tx.enrollment.create({
-          data: {
-            id: crypto.randomUUID(),
-            studentId: student.id,
-            courseId: pc.courseId,
-            semesterId: activeSemester.id,
-            status: 'ENROLLED',
-          },
-        });
-        await tx.course.update({
-          where: { id: pc.courseId },
-          data: { currentEnrollment: { increment: 1 } },
-        });
-      }
-    }
-
-    return reg;
-  });
-
-  res.status(200).json({
-    success: true,
-    message: `Successfully registered for ${programCourses.length} courses (${totalCredits} credits)`,
-    data: result,
-  });
+  } catch (error) {
+    return sendRegistrationError(res, error);
+  }
 });
 
 /**
@@ -513,7 +503,7 @@ const confirmRegistration = asyncHandler(async (req, res) => {
  * @access  Private (Registrar, Admin)
  */
 const sendRegistrationNotifications = asyncHandler(async (req, res) => {
-  const { type } = req.body; // 'OPEN' | 'CLOSING_SOON' | 'UPCOMING'
+  const { type } = req.body;
 
   const activeSemester = await prisma.academicSemester.findFirst({ where: { isActive: true } });
   if (!activeSemester) {
@@ -523,17 +513,32 @@ const sendRegistrationNotifications = asyncHandler(async (req, res) => {
   const students = await prisma.user.findMany({ where: { role: 'STUDENT' }, select: { id: true } });
 
   const messages = {
-    OPEN:         { title: 'Registration Now Open', msg: `Registration for ${activeSemester.name} is now open. Log in to register for your courses.`, notifType: 'SUCCESS' },
-    CLOSING_SOON: { title: 'Registration Closing Soon', msg: `Registration for ${activeSemester.name} closes in 2 days. Complete your registration now.`, notifType: 'WARNING' },
-    UPCOMING:     { title: 'Registration Opening Soon', msg: `Registration for ${activeSemester.name} opens in 7 days. Prepare your course selections.`, notifType: 'INFO' },
+    OPEN: {
+      title: 'Registration Now Open',
+      msg: `Registration for ${activeSemester.name} is now open. Log in to register for your courses.`,
+      notifType: 'SUCCESS',
+    },
+    CLOSING_SOON: {
+      title: 'Registration Closing Soon',
+      msg: `Registration for ${activeSemester.name} closes in 2 days. Complete your registration now.`,
+      notifType: 'WARNING',
+    },
+    UPCOMING: {
+      title: 'Registration Opening Soon',
+      msg: `Registration for ${activeSemester.name} opens in 7 days. Prepare your course selections.`,
+      notifType: 'INFO',
+    },
   };
 
   const m = messages[type];
   if (!m) return res.status(400).json({ success: false, message: 'Invalid notification type' });
 
-  await Promise.all(students.map(s => sendNotification(s.id, m.title, m.msg, m.notifType)));
+  await Promise.all(students.map((s) => sendNotification(s.id, m.title, m.msg, m.notifType)));
 
-  res.status(200).json({ success: true, message: `Sent ${type} notification to ${students.length} students` });
+  res.status(200).json({
+    success: true,
+    message: `Sent ${type} notification to ${students.length} students`,
+  });
 });
 
 module.exports = {

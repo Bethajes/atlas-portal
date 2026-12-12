@@ -1,6 +1,7 @@
 const prisma = require('../services/prisma');
 const crypto = require('crypto');
-const { recalculateStudentGPA, GRADE_POINTS } = require('../utils/gpa');
+const { GRADE_POINTS, isValidLetterGrade, applyFinalGrade } = require('../services/grading.service');
+const { getNumberSetting } = require('../services/settings.service');
 
 // ─── SCHEDULE CONFLICT DETECTION ──────────────────────────────
 const checkScheduleConflicts = async (instructorId, schedules, excludeSectionId = null, semesterId = null) => {
@@ -263,6 +264,211 @@ const getSections = async (req, res) => {
   }
 };
 
+// ─── SECTION OPTIMIZATION ANALYSIS (real data) ───────────────
+const timeToMinutes = (value) => {
+  const [hours, minutes] = String(value || '0:0').split(':').map(Number);
+  return (Number.isFinite(hours) ? hours : 0) * 60 + (Number.isFinite(minutes) ? minutes : 0);
+};
+
+const intervalsOverlap = (a, b) =>
+  a.dayOfWeek === b.dayOfWeek &&
+  timeToMinutes(a.startTime) < timeToMinutes(b.endTime) &&
+  timeToMinutes(b.startTime) < timeToMinutes(a.endTime);
+
+const getOptimizationAnalysis = async (req, res) => {
+  try {
+    const { semesterId, departmentId } = req.query;
+    const where = {};
+    if (semesterId) where.semesterId = semesterId;
+    if (departmentId) where.departmentId = departmentId;
+
+    const [sections, maxWeeklyHours] = await Promise.all([
+      prisma.section.findMany({
+        where,
+        include: {
+          course: { select: { id: true, code: true, title: true, credits: true } },
+          instructor: { include: { user: { select: { name: true } } } },
+          department: { select: { id: true, name: true } },
+          schedules: true,
+          _count: { select: { enrollments: true } },
+        },
+        orderBy: [{ course: { code: 'asc' } }, { name: 'asc' }],
+      }),
+      getNumberSetting('academic.maxInstructorWeeklyHours'),
+    ]);
+
+    const overcrowdedSections = [];
+    const underfilledSections = [];
+    let optimizedSections = 0;
+    let totalUtilization = 0;
+
+    for (const section of sections) {
+      const enrolled = section._count.enrollments;
+      const capacity = section.maxStudents;
+      const utilization = capacity > 0 ? Math.round((enrolled / capacity) * 1000) / 10 : 0;
+      totalUtilization += utilization;
+
+      const sibling = sections.find(
+        (candidate) =>
+          candidate.id !== section.id &&
+          candidate.courseId === section.courseId &&
+          candidate._count.enrollments < candidate.maxStudents
+      );
+
+      const base = {
+        id: section.id,
+        sectionCode: section.sectionCode,
+        courseCode: section.course.code,
+        courseTitle: section.course.title,
+        instructor: section.instructor?.user?.name || 'Unassigned',
+        department: section.department?.name || null,
+        enrolled,
+        capacity,
+        utilization,
+      };
+
+      if (enrolled > capacity) {
+        overcrowdedSections.push({
+          ...base,
+          recommendations: [
+            sibling
+              ? {
+                  type: 'move_students',
+                  description: `Move ${enrolled - capacity} student(s) to ${sibling.sectionCode}.`,
+                  impact: 'Resolves overcrowding without adding a section.',
+                }
+              : {
+                  type: 'open_section',
+                  description: 'Open an additional section for this course.',
+                  impact: 'Restores the configured section capacity.',
+                },
+          ],
+        });
+      } else if (utilization < 50) {
+        underfilledSections.push({
+          ...base,
+          recommendations: [
+            sibling
+              ? {
+                  type: 'merge_sections',
+                  description: `Consider merging with ${sibling.sectionCode}.`,
+                  impact: 'Improves room and instructor utilization.',
+                }
+              : {
+                  type: 'review_demand',
+                  description: 'Review demand before scheduling this section again.',
+                  impact: 'Avoids running a severely underfilled section.',
+                },
+          ],
+        });
+      } else {
+        optimizedSections += 1;
+      }
+    }
+
+    // Instructor workload from real schedule meeting times.
+    const workloadByInstructor = new Map();
+    for (const section of sections) {
+      if (!section.instructorId) continue;
+      const name = section.instructor?.user?.name || 'Unassigned';
+      if (!workloadByInstructor.has(section.instructorId)) {
+        workloadByInstructor.set(section.instructorId, {
+          instructorId: section.instructorId,
+          instructorName: name,
+          totalHours: 0,
+          maxHours: maxWeeklyHours,
+          sections: [],
+        });
+      }
+      const workload = workloadByInstructor.get(section.instructorId);
+      workload.sections.push(section.sectionCode);
+      for (const schedule of section.schedules) {
+        workload.totalHours += (timeToMinutes(schedule.endTime) - timeToMinutes(schedule.startTime)) / 60;
+      }
+    }
+
+    const instructorWorkload = [...workloadByInstructor.values()]
+      .map((workload) => ({
+        ...workload,
+        totalHours: Math.round(workload.totalHours * 10) / 10,
+        status: workload.totalHours > maxWeeklyHours ? 'overloaded' : 'ok',
+        recommendations:
+          workload.totalHours > maxWeeklyHours
+            ? [{
+                type: 'reassign_section',
+                description: `Reassign at least ${Math.ceil(workload.totalHours - maxWeeklyHours)} contact hour(s) to another instructor.`,
+                impact: 'Brings the workload within policy.',
+              }]
+            : [],
+      }))
+      .filter((workload) => workload.status === 'overloaded');
+
+    // Schedule conflicts for instructors and rooms.
+    const scheduleConflicts = [];
+    for (let i = 0; i < sections.length; i += 1) {
+      for (let j = i + 1; j < sections.length; j += 1) {
+        const first = sections[i];
+        const second = sections[j];
+        for (const a of first.schedules) {
+          for (const b of second.schedules) {
+            if (!intervalsOverlap(a, b)) continue;
+
+            if (first.instructorId && first.instructorId === second.instructorId) {
+              scheduleConflicts.push({
+                section1: first.sectionCode,
+                section2: second.sectionCode,
+                instructor: first.instructor?.user?.name || 'Unassigned',
+                time: `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.dayOfWeek]} ${a.startTime}-${a.endTime}`,
+                type: 'instructor_conflict',
+                resolution: 'Move one of the sections to a non-overlapping time.',
+              });
+            }
+
+            if (first.roomNumber && first.roomNumber === second.roomNumber) {
+              scheduleConflicts.push({
+                section1: first.sectionCode,
+                section2: second.sectionCode,
+                instructor: 'Room',
+                time: `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.dayOfWeek]} ${a.startTime}-${a.endTime}`,
+                type: 'room_conflict',
+                resolution: `Assign one section to a different room than ${first.roomNumber}.`,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const issuesFound =
+      overcrowdedSections.length +
+      underfilledSections.length +
+      instructorWorkload.length +
+      scheduleConflicts.length;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        overcrowdedSections,
+        underfilledSections,
+        instructorWorkload,
+        scheduleConflicts,
+        summary: {
+          totalSections: sections.length,
+          optimizedSections,
+          issuesFound,
+          averageUtilization: sections.length
+            ? Math.round((totalUtilization / sections.length) * 10) / 10
+            : 0,
+          maxInstructorWeeklyHours: maxWeeklyHours,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Optimization analysis error:', error.message);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // ─── GET SINGLE SECTION WITH STUDENTS ────────────────────────
 const getSection = async (req, res) => {
   try {
@@ -410,20 +616,33 @@ const assignGrade = async (req, res) => {
     const { sectionId, studentId } = req.params;
     const { grade, letterGrade } = req.body;
 
-    // Validate letter grade
-    const validGrades = Object.keys(GRADE_POINTS);
-    if (letterGrade && !validGrades.includes(letterGrade.toUpperCase())) {
+    if (letterGrade && !isValidLetterGrade(letterGrade)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid grade. Valid grades: ${validGrades.join(', ')}`,
+        message: `Invalid grade. Valid grades: ${Object.keys(GRADE_POINTS).join(', ')}`,
       });
+    }
+    if (grade !== undefined && (Number.isNaN(Number(grade)) || Number(grade) < 0 || Number(grade) > 100)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Grade score must be a number between 0 and 100.',
+      });
+    }
+
+    const section = await prisma.section.findUnique({
+      where: { id: sectionId },
+      select: { id: true, courseId: true, semesterId: true, instructorId: true },
+    });
+    if (!section) {
+      return res.status(404).json({ success: false, message: 'Section not found' });
     }
 
     // Instructors can only grade their own sections
     if (req.user.role === 'INSTRUCTOR') {
       const instructor = await prisma.instructor.findUnique({ where: { userId: req.user.id } });
-      const section = await prisma.section.findFirst({ where: { id: sectionId, instructorId: instructor?.id } });
-      if (!section) return res.status(403).json({ success: false, message: 'Not authorized for this section' });
+      if (!instructor || section.instructorId !== instructor.id) {
+        return res.status(403).json({ success: false, message: 'Not authorized for this section' });
+      }
     }
 
     // Ensure student is enrolled in this section
@@ -434,24 +653,27 @@ const assignGrade = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Student is not enrolled in this section' });
     }
 
-    const normalizedLetter = letterGrade ? letterGrade.toUpperCase() : undefined;
-
-    const enrollment = await prisma.sectionEnrollment.update({
-      where: { studentId_sectionId: { studentId, sectionId } },
-      data: {
-        grade: grade !== undefined ? parseFloat(grade) : undefined,
-        letterGrade: normalizedLetter,
-        status: 'COMPLETED',
-      },
+    const result = await applyFinalGrade({
+      studentId,
+      courseId: section.courseId,
+      semesterId: section.semesterId,
+      sectionId: section.id,
+      score: grade !== undefined ? parseFloat(grade) : undefined,
+      letterGrade: letterGrade || undefined,
     });
-
-    // Recalculate and persist GPA
-    const newGPA = await recalculateStudentGPA(prisma, studentId);
 
     return res.status(200).json({
       success: true,
-      data: { ...enrollment, newGPA },
-      message: `Grade ${normalizedLetter || grade} saved. GPA updated to ${newGPA}`,
+      data: {
+        sectionId,
+        studentId,
+        grade: result.score,
+        letterGrade: result.letterGrade,
+        status: result.status,
+        newGPA: result.cgpa,
+        earnedCredits: result.earnedCredits,
+      },
+      message: `Grade ${result.letterGrade || result.score} saved. CGPA updated to ${result.cgpa}`,
     });
   } catch (error) {
     console.error('Assign grade error:', error.message);
@@ -683,6 +905,7 @@ const validateSection = async (req, res) => {
 module.exports = {
   createSection,
   getSections,
+  getOptimizationAnalysis,
   getSection,
   updateSection,
   deleteSection,

@@ -1,5 +1,5 @@
 const prisma = require('../services/prisma');
-const { calculateGPA, calculateStudentGPAs } = require('../utils/gpa');
+const { computeAcademicRecord } = require('../services/grading.service');
 const { getRegistrationState, canStudentAttemptRegistration } = require('../utils/registrationWindow');
 const { checkGraduationEligibility } = require('../services/lifecycle.service');
 
@@ -74,42 +74,19 @@ const getMyProfile = async (req, res) => {
       });
     }
 
-    // Calculate academic summary
-    const completedEnrollments = await prisma.enrollment.findMany({
-      where: {
-        studentId: student.id,
-        status: 'COMPLETED',
-      },
-      include: {
-        course: { select: { credits: true } },
-      },
-    });
-
-    const totalCreditsEarned = completedEnrollments.reduce((sum, e) => sum + e.course.credits, 0);
-    
-    // Calculate GPA
-    const grades = await prisma.grade.findMany({
-      where: {
-        studentId: student.userId,
-        type: 'FINAL',
-      },
-    });
-
-    let gpa = 0;
-    if (grades.length > 0) {
-      const totalPoints = grades.reduce((sum, g) => sum + (g.gradePoint || 0), 0);
-      gpa = totalPoints / grades.length;
-    }
+    // Calculate academic summary from the shared grading service so stored
+    // values can never drift from the grade records.
+    const record = await computeAcademicRecord(student.id);
 
     res.status(200).json({
       success: true,
       data: {
         ...student,
         academicSummary: {
-          totalCreditsEarned,
-          cumulativeGPA: parseFloat(gpa.toFixed(2)),
+          totalCreditsEarned: record.earnedCredits,
+          cumulativeGPA: record.cgpa,
           currentCourses: student.enrollment.length,
-          completedCourses: completedEnrollments.length,
+          completedCourses: record.entries.length,
         },
       },
     });
@@ -376,13 +353,13 @@ const getMyGrades = async (req, res) => {
       bySemester[semesterKey].push(grade);
     });
 
-    // Calculate GPA
+    // Calculate GPA from the shared weighted record, not by averaging grades.
+    const student = await prisma.student.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    const record = student ? await computeAcademicRecord(student.id) : null;
     const finalGrades = grades.filter(g => g.type === 'FINAL');
-    let gpa = 0;
-    if (finalGrades.length > 0) {
-      const totalPoints = finalGrades.reduce((sum, g) => sum + (g.gradePoint || 0), 0);
-      gpa = totalPoints / finalGrades.length;
-    }
 
     res.status(200).json({
       success: true,
@@ -391,7 +368,8 @@ const getMyGrades = async (req, res) => {
         bySemester,
         summary: {
           totalCourses: finalGrades.length,
-          cumulativeGPA: parseFloat(gpa.toFixed(2)),
+          cumulativeGPA: record?.cgpa ?? 0,
+          totalCredits: record?.earnedCredits ?? 0,
         },
       },
     });
@@ -437,17 +415,14 @@ const getMyAcademicRecord = async (req, res) => {
       orderBy: { enrolledAt: 'desc' },
     });
 
-    // Compute live GPA from current enrollments
-    const gpaData = enrollments.map(e => ({
-      letterGrade: e.letterGrade,
-      credits: e.section?.course?.credits ?? 0,
-    }));
-    const liveGPA = calculateGPA(gpaData);
-
-    // SGPA: current semester only
-    const { sgpa, cgpa, semesterCredits } = await calculateStudentGPAs(
-      prisma, student.id, activeSemester?.id
+    // Compute CGPA/SGPA from the shared grading service.
+    const record = await computeAcademicRecord(student.id);
+    const activeSemesterRecord = record.semesters.find(
+      (semester) => semester.semesterId === activeSemester?.id
     );
+    const sgpa = activeSemesterRecord?.semesterGPA ?? 0;
+    const semesterCredits = activeSemesterRecord?.semesterCredits ?? 0;
+    const cgpa = record.cgpa;
 
     const courses = enrollments.map(e => ({
       enrollmentId: e.id,
@@ -473,7 +448,8 @@ const getMyAcademicRecord = async (req, res) => {
         cgpa,
         semesterCredits,
         storedGPA: student.cumulativeGPA,
-        totalCredits: student.totalCredits,
+        totalCredits: record.earnedCredits,
+        attemptedCredits: record.attemptedCredits,
         activeSemester: activeSemester ? { id: activeSemester.id, name: activeSemester.name } : null,
         completedCourses: enrollments.filter(e => e.status === 'COMPLETED').length,
         activeCourses: enrollments.filter(e => e.status === 'ENROLLED').length,
@@ -503,12 +479,9 @@ const getMyLifecycle = async (req, res) => {
     });
     if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
 
-    // Completed credits
-    const completedEnrollments = await prisma.sectionEnrollment.findMany({
-      where: { studentId: student.id, status: 'COMPLETED' },
-      include: { section: { include: { course: { select: { credits: true } } } } },
-    });
-    const completedCredits = completedEnrollments.reduce((s, e) => s + (e.section?.course?.credits ?? 0), 0);
+    // Completed credits and CGPA come from the shared grading record.
+    const record = await computeAcademicRecord(student.id);
+    const completedCredits = record.earnedCredits;
     const requiredCredits  = student.program?.totalCredits ?? 128;
     const progressPct      = Math.min(100, Math.round((completedCredits / requiredCredits) * 100));
 
@@ -519,8 +492,8 @@ const getMyLifecycle = async (req, res) => {
     const windowOpen = registration.state === 'OPEN';
 
     const activeSemesterId = activeSemester?.id ?? null;
-    const { sgpa, cgpa: liveCgpa } = await calculateStudentGPAs(prisma, student.id, activeSemesterId);
-    const cgpa = liveCgpa ?? student.cumulativeGPA ?? 0;
+    const sgpa = record.semesters.find((semester) => semester.semesterId === activeSemesterId)?.semesterGPA ?? 0;
+    const cgpa = record.cgpa;
 
     let graduationPreview = null;
     try {
@@ -672,6 +645,8 @@ const getMyTranscript = async (req, res) => {
       byTerm[k].courses.push(L);
     }
 
+    const record = await computeAcademicRecord(student.id);
+
     res.status(200).json({
       success: true,
       data: {
@@ -688,8 +663,8 @@ const getMyTranscript = async (req, res) => {
           degreeLevel: student.program?.degreeLevel,
         },
         graduatedAt: student.graduatedAt,
-        cgpa: student.cumulativeGPA ?? 0,
-        totalCreditsEarned: student.totalCredits ?? 0,
+        cgpa: record.cgpa,
+        totalCreditsEarned: record.earnedCredits,
         terms: Object.values(byTerm),
       },
     });

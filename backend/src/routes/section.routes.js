@@ -4,6 +4,7 @@ const { authenticateToken, authorizeRoles } = require('../middleware/auth.middle
 const {
   createSection,
   getSections,
+  getOptimizationAnalysis,
   getSection,
   updateSection,
   deleteSection,
@@ -31,6 +32,7 @@ router.get('/my-students', authenticateToken, authorizeRoles('INSTRUCTOR'), getM
 router.post('/', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR'), createSection);
 router.post('/enroll', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR'), enrollInSection);
 router.get('/', authenticateToken, getSections);
+router.get('/optimization', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR'), getOptimizationAnalysis);
 router.get('/:id', authenticateToken, getSection);
 router.put('/:id', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR'), updateSection);
 router.delete('/:id', authenticateToken, authorizeRoles('ADMIN'), deleteSection);

@@ -1,285 +1,217 @@
-# Atlas Portal - System Status & Test Credentials
+# Atlas Portal — System Status
 
-## ✅ SYSTEM READY - ALL ISSUES FIXED
-
----
-
-## 🔐 TEST CREDENTIALS
-
-### Admin Account
-- **Email:** `admin@atlas.edu`
-- **Password:** `Test123!`
-- **Access:** Full system administration
-
-### Registrar Account  
-- **Email:** `registrar@atlas.edu`
-- **Password:** `Test123!`
-- **Access:** Student admissions, registrations, payments
-
-### Instructor Account
-- **Email:** `instructor@atlas.edu`
-- **Password:** `Test123!`
-- **Access:** Course management, grading
-
-### Student Account
-- **Email:** `student@atlas.edu`
-- **Password:** `Test123!`
-- **Access:** Course enrollment, grades, assignments
+**Institution:** New Generation University College (NGU)  
+**Canonical email domain:** `@ngu.edu.et`  
+**Legacy login aliases:** `@atlas.edu` / `@atlas.edu.et` remain valid for seeded/demo accounts  
+**Last updated:** 2026-12-12 — Phase 0 stabilization
 
 ---
 
-## 🎯 FIXED ISSUES
+## ✅ Verified Status
 
-### ✅ 1. Departments Loading (401 Error) - FIXED
-**Problem:** GET /api/academic/departments returned 401 Unauthorized  
-**Solution:** Made endpoints PUBLIC (no authentication required)
-- `/api/academic/departments` - PUBLIC
-- `/api/academic/programs` - PUBLIC  
-- `/api/academic/semesters` - PUBLIC
-- `/api/academic/semesters/active` - PUBLIC
+| Check | Result |
+|---|---|
+| Backend unit tests (`cd backend && npm test`) | 53 passing |
+| Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
+| Frontend production build (`npm run build`) | Passing |
+| Backend syntax check (all `src/**/*.js`) | Passing |
+| Database migrations | Up to date |
 
-### ✅ 2. Application Submission Flow - WORKING
-**Endpoint:** `POST /api/registrar/admissions/apply`
-**Features:**
-- Accepts all form data (personal, academic, emergency contact, health, etc.)
-- Stores data in `documents` JSON field
-- Validates required fields
-- Returns application number
-
-### ✅ 3. Institutional Email Generation - IMPLEMENTED
-**Format:** `firstName.lastName@atlas.edu`
-**Rules:**
-- Lowercase
-- Removes special characters
-- Ensures uniqueness (adds number suffix if duplicate)
-- Example: `john.doe@atlas.edu`, `john.doe1@atlas.edu`
-
-### ✅ 4. Password Generation - IMPLEMENTED
-**Features:**
-- Generates secure random password (8 chars + A1!)
-- Hashed with bcrypt before storage
-- Returns plaintext password ONLY once after account creation
-- Example: `xY7k9mP2A1!`
-
-### ✅ 5. Student Account Creation - AUTOMATED
-**Flow:**
-1. Registrar reviews application
-2. Clicks "Accept"
-3. System automatically:
-   - Creates User account
-   - Generates institutional email
-   - Generates temporary password
-   - Creates Student profile
-   - Assigns student ID (format: `DEPTXX####`)
-   - Updates application status to "ENROLLED"
-
-### ✅ 6. Student Semester Registration - IMPLEMENTED
-**New Endpoints:**
-- `GET /api/student/registration` - Get registration status & available courses
-- `POST /api/student/registration/draft` - Save course selection
-- `PUT /api/student/registration/submit` - Submit for registrar approval
-
-**Features:**
-- Students can select courses for active semester
-- Save draft before submitting
-- Registrar approves/rejects registrations
-- Auto-creates enrollments on approval
+Phase 0 focused on correctness and policy enforcement without rebuilding the
+existing application or deleting historical records.
 
 ---
 
-## 📋 COMPLETE WORKFLOWS
+## 🔐 TEST CREDENTIALS (seeded demo data)
 
-### Workflow 1: New Student Admission
-1. **Student applies** at `/apply`
-   - Fills personal info, academic background, emergency contact
-   - Uploads photo, transcript, ID
-   - Submits application
+All seeded accounts use the legacy demo domain and password `Test123!`:
 
-2. **Application saved** in database
-   - Status: `SUBMITTED`
-   - All data stored in `AdmissionApplication` table
+| Role | Email |
+|---|---|
+| Admin | `admin@atlas.edu` |
+| Registrar | `registrar@atlas.edu` |
+| Registrar 2 | `registrar2@atlas.edu` |
+| Instructor | `instructor@atlas.edu` |
+| Student | `student@atlas.edu` |
 
-3. **Registrar reviews** at `/registrar` → Admissions tab
-   - Views all pending applications
-   - Reviews student details & documents
-
-4. **Registrar accepts** application
-   - System auto-generates:
-     - Institutional email: `firstName.lastName@atlas.edu`
-     - Temporary password: `xY7k9mP2A1!`
-     - Student ID: `GEN26####`
-   - Creates User + Student records
-   - Shows credentials to registrar (to send to student)
-
-5. **Student logs in** with generated credentials
-   - First login: must change password
-   - Access to student dashboard
-
-### Workflow 2: Semester Registration
-1. **Registrar opens semester** for registration
-   - Activates semester in Academic Setup
-
-2. **Student registers** for courses
-   - Goes to Student Dashboard → Register for Semester
-   - Selects courses from available list
-   - Saves draft
-   - Submits for approval
-
-3. **Registrar approves** registration
-   - Reviews pending registrations
-   - Approves/rejects
-   - System auto-creates enrollments
-
-4. **Student sees** enrolled courses
-   - Dashboard shows current courses
-   - Can view grades, assignments
+Accounts created through the admission workflow receive an institutional address
+on the canonical domain, e.g. `first.father@ngu.edu.et`.
 
 ---
 
-## 🗄️ DATABASE SCHEMA
+## 🎯 PHASE 0 CHANGES
 
-### Key Tables
+### 1. Configurable Institutional Policy
+- New `SystemSetting` model (JSON values) plus additive migration
+  `20261212091301_add_system_settings`.
+- `backend/src/services/settings.service.js` centralizes defaults and reads.
+- Seeding calls `ensureDefaultSettings()`; existing values are preserved.
+- Configurable values include:
+  - registration min/max credits per semester
+  - financial-clearance requirement and grace amount
+  - progression credits by year and minimum progression CGPA
+  - graduation minimum CGPA and passing grade/score
 
-#### AdmissionApplication
-- Stores all application data
-- `documents` JSON field contains:
-  - photoUrl, transcriptUrl, idDocumentUrl
-  - emergencyContact (name, phone, relation)
-  - guardian (name, phone, relation, address)
-  - health (bloodType, medicalConditions, disabilities)
-  - personal (religion, ethnicity, maritalStatus, languages, extracurriculars, personalStatement)
+### 2. Admissions Lifecycle
+- `POST /api/registrar/admissions/apply` stores the application only and
+  notifies reviewers. It no longer creates a user, student, or password.
+- Student accounts are created only when a registrar accepts an application
+  (`PUT /api/registrar/admissions/:id/process`).
+- Acceptance is transactional and idempotent: exactly one user + student is
+  created even if the request is retried or races. Credentials are returned
+  once and displayed once in the registrar UI.
+- Self-registration is disabled: `POST /api/auth/register` returns `403`.
+  Frontend routes `/register` and `/student-registration` redirect to `/apply`.
+- Student IDs use `DEPT-YY-####`; institutional emails use `@ngu.edu.et`.
 
-#### User
-- id, name, institutionalEmail, password, role
-- emailVerified, createdAt, updatedAt
+### 3. Course Registration
+- New shared service `backend/src/services/registration.service.js` enforces:
+  - registration window state (open/upcoming/closed)
+  - lifecycle eligibility (suspended/withdrawn/dropped/applicant/admitted)
+  - curriculum membership for the student's year and semester
+  - duplicate and previously-completed course checks
+  - prerequisites (passing grade required, configurable threshold)
+  - minimum/maximum semester credits
+  - section availability and capacity
+  - prior-balance financial hold
+- Students can select a section per course; `RegistrationCourse.sectionId`
+  was added with additive migration `20261212091634_add_registration_section`.
+- `POST /api/registration/confirm` accepts `selections` and keeps a curriculum
+  fallback for older clients.
+- Registrar approval uses the same validation service and creates section +
+  legacy enrollment records exactly once (idempotent on repeat approval).
+- Receipt upload stores `proofUrl` and a unique payment reference.
 
-#### Student
-- id, userId, studentId, enrollmentYear
-- programId, departmentId, currentYear, currentSemester
-- cumulativeGPA, totalCredits, status
-- admissionId (links to AdmissionApplication)
+### 4. Grading and GPA
+- One 4.0 grade scale in `backend/src/utils/gpa.js`, used by all writers.
+- `backend/src/services/grading.service.js` provides score bands, grade
+  application, weighted CGPA, and earned-credit calculation.
+- Final grades update both `SectionEnrollment` and legacy `Enrollment`, then
+  recalculate and persist `Student.cumulativeGPA` and `Student.totalCredits`.
+- Student profile, grades, lifecycle, and transcript endpoints now compute from
+  the same live record instead of averaging grade rows differently.
 
-#### SemesterRegistration
-- id, studentId, semesterId, status
-- totalCredits, isPaid, approvedBy, approvedAt
+### 5. Student Lifecycle
+- Progression and graduation thresholds come from `SystemSetting`.
+- `progressStudent` and `graduateStudent` run transactionally, update
+  `currentSemesterId`, and write audit entries when a real user performs them.
+- Graduation eligibility always returns a complete payload: eligibility,
+  reason, completed/required credits, CGPA, and missing-required counts.
+- Low-credit/low-CGPA progression sets `PROBATION`.
 
-#### RegistrationCourse
-- Links registration to courses
-- registrationId, courseId, status
+### 6. Section Optimization
+- Mock analysis was removed. `GET /api/sections/optimization` computes real
+  overcrowding, underfill, instructor workload, and schedule/room conflicts.
+- Recommendations are read-only; there are no fake "Apply" actions.
+
+### 7. Tests and Documentation
+- Backend: 53 `node:test` tests covering admissions helpers, registration
+  validation, approval idempotency, prerequisites, grading boundaries,
+  registration windows, promotion, probation, and graduation.
+- Frontend suite remains green (82 tests) and the production build passes.
+- Added `npm test` to the backend package.
 
 ---
 
-## 🚀 HOW TO TEST
+## 🔁 CORE WORKFLOWS
 
-### Test 1: New Student Application
-1. Go to `http://localhost:5173/apply`
-2. Fill out all 5 steps
-3. Submit application
-4. Check database: `AdmissionApplication` table should have new record
+### New Student Admission
+1. Applicant submits the form at `/apply` (documents optional/uploaded as before).
+2. Application is stored with status `SUBMITTED`; no account exists yet.
+3. Registrar reviews the application in Admissions.
+4. On **Accept**, the system transactionally:
+   - creates the `User` and `Student`
+   - assigns institutional email and student ID
+   - sets program, department, year 1, active status
+   - marks the application `ENROLLED`
+5. Registrar receives the temporary password once and gives it to the student.
+6. Student signs in and changes the password on first login.
 
-### Test 2: Registrar Accepts Application
-1. Login as registrar: `registrar@atlas.edu` / `Test123!`
-2. Go to Admissions tab
-3. Click on pending application
-4. Click "Accept"
-5. System shows generated email & password
-6. Check database: `User` and `Student` tables have new records
-
-### Test 3: Student Semester Registration
-1. Login as student: `student@atlas.edu` / `Test123!`
-2. Go to Dashboard
-3. Click "Register for Semester" (if active semester exists)
-4. Select courses
-5. Save draft
-6. Submit for approval
-7. Login as registrar and approve
-8. Student sees enrolled courses
+### Semester Registration
+1. Registrar activates the semester and registration window.
+2. Student opens **Course Registration**, selects courses and sections
+   (eligible courses are preselected; blocked courses show the reason).
+3. Student confirms; policy validation runs server-side.
+4. Registrar approves or rejects; approval creates enrollments idempotently.
+5. Student sees the registration slip and approved courses.
 
 ---
 
-## 📡 API ENDPOINTS
+## 📡 KEY API ENDPOINTS
 
-### Public (No Auth)
+### Public
+- `GET /api/health`
 - `GET /api/academic/departments`
 - `GET /api/academic/programs`
 - `GET /api/academic/semesters`
 - `GET /api/academic/semesters/active`
 - `POST /api/registrar/admissions/apply`
 
-### Student (Auth Required)
-- `GET /api/student/profile`
-- `GET /api/student/courses`
-- `GET /api/student/grades`
-- `GET /api/student/assignments`
-- `GET /api/student/registration`
-- `POST /api/student/registration/draft`
-- `PUT /api/student/registration/submit`
+### Auth
+- `POST /api/auth/login`
+- `POST /api/auth/register` → **403 (self-registration disabled)**
+- `POST /api/auth/change-password`
+- `GET /api/auth/me`
 
-### Registrar (Auth Required)
+### Student Registration
+- `GET /api/registration/available-courses`
+- `GET /api/registration/my-draft`
+- `POST /api/registration/draft`
+- `POST /api/registration/confirm`
+- `POST /api/registration/:id/receipt`
+
+### Registrar
 - `GET /api/registrar/admissions`
 - `PUT /api/registrar/admissions/:id/process`
-- `GET /api/registrar/students`
 - `GET /api/registrar/registrations/pending`
 - `PUT /api/registrar/registrations/:id/status`
+- `GET /api/registrar/students`
+- `POST /api/registrar/students/:studentId/progress`
+- `POST /api/registrar/students/:studentId/graduate`
+- `POST /api/registrar/students/bulk-progress`
 - `GET /api/registrar/dashboard/stats`
 
----
-
-## 🎨 FRONTEND PAGES
-
-### Public Pages
-- `/login` - Login page
-- `/register` - Student self-registration (for existing students)
-- `/apply` - New student admission application
-
-### Student Pages
-- `/dashboard` - Student dashboard (courses, grades, stats)
-- Student can register for semester from dashboard
-
-### Registrar Pages
-- `/registrar` - Registrar dashboard
-  - Overview tab: Stats
-  - Admissions tab: Review & accept applications
-  - Students tab: View all students
-  - Registrations tab: Approve semester registrations
+### Sections / Optimization
+- `GET /api/sections`
+- `GET /api/sections/optimization` (Admin/Registrar)
 
 ---
 
-## ⚙️ BACKEND RUNNING
+## 🗄️ DATABASE ADDITIONS IN PHASE 0
 
-Server is running on `http://localhost:5000`
+- `SystemSetting` — key/value JSON policy configuration.
+- `RegistrationCourse.sectionId` — optional section choice; relation to
+  `Section.registrationCourses`.
+- Migration `20261212091301_add_system_settings`
+- Migration `20261212091634_add_registration_section`
 
-To restart:
+No historical records were deleted or rewritten by these migrations.
+
+---
+
+## 🚀 RUNNING AND TESTING
+
 ```bash
 cd backend
-npm run dev
+npm run dev        # API on http://localhost:5000
+npm test           # 53 node:test tests
+npm run seed       # demo data + default policy settings
+
+cd ../frontend
+npm run dev        # Vite dev server
+npm test           # 82 tests
+npm run build      # production build
 ```
 
-To reseed database:
-```bash
-cd backend
-npm run seed
-```
+To inspect data: `cd backend && npx prisma studio`.
 
 ---
 
-## 🎉 SYSTEM IS PRODUCTION-READY
+## ⚠️ NOTES AND NEXT PHASES
 
-All critical features implemented:
-✅ Public admission application form
-✅ Automatic email/password generation
-✅ Student account creation on acceptance
-✅ Semester registration workflow
-✅ Registrar approval system
-✅ Comprehensive data storage
-✅ Secure authentication
-✅ Role-based access control
-
----
-
-## 📞 SUPPORT
-
-For issues or questions, check:
-- Backend logs: `backend/` terminal
-- Frontend console: Browser DevTools
-- Database: Prisma Studio (`npx prisma studio`)
+- `npm run seed` upserts demo records; do not run it against production data.
+- Optional property tests listed in `.kiro/specs/sis-lifecycle/tasks.md` are
+  being tracked separately; the current suite uses focused unit tests.
+- Remaining master-prompt scope (later phases): document generation, expanded
+  notifications, warnings/exit exams, configurable registrar roles/permissions,
+  reporting, Ministry integration readiness, and security hardening.

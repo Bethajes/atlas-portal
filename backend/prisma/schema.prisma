@@ -342,12 +342,15 @@ model RegistrationCourse {
   id                   String               @id @default(uuid())
   registrationId       String
   courseId             String
+  sectionId            String?
   status               String               @default("ENROLLED")
   addedAt              DateTime             @default(now())
   course               Course               @relation(fields: [courseId], references: [id])
+  section              Section?             @relation(fields: [sectionId], references: [id])
   semesterRegistration SemesterRegistration @relation(fields: [registrationId], references: [id])
 
   @@unique([registrationId, courseId])
+  @@index([sectionId])
 }
 
 model SemesterRegistration {
@@ -505,6 +508,7 @@ model Section {
 
   schedules    SectionSchedule[]   // NEW: Multiple meeting times
   enrollments  SectionEnrollment[]
+  registrationCourses RegistrationCourse[]
 
   @@unique([courseId, name, semesterId])
   @@index([semesterId, departmentId])
@@ -552,6 +556,20 @@ model StudentPayment {
   paidAt    DateTime?
   createdAt DateTime      @default(now())
   student   Student       @relation(fields: [studentId], references: [id])
+}
+
+/// Institutional policy configuration. Values are stored as JSON so new
+/// policies can be introduced without destructive schema changes.
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([key])
 }
 
 enum ApplicationStatus {

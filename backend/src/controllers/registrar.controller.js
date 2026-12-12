@@ -6,18 +6,23 @@ const { hashPassword } = require('../utils/hash');
 const { getGeneralStudiesDepartment } = require('./adminAcademic.controller');
 const { progressStudent, graduateStudent, checkGraduationEligibility, bulkProgressStudents } = require('../services/lifecycle.service');
 const { getRegistrationState } = require('../utils/registrationWindow');
+const {
+  approveRegistration,
+  rejectRegistration,
+  RegistrationError,
+} = require('../services/registration.service');
 
 const normalizeNamePart = (value = '') =>
   value.toLowerCase().replace(/\s+/g, '').replace(/[^a-z]/g, '');
 
-const generateInstitutionalEmail = async (firstName, fatherName) => {
+const generateInstitutionalEmail = async (firstName, fatherName, client = prisma) => {
   const first = normalizeNamePart(firstName) || 'student';
-  const father = normalizeNamePart(fatherName) || 'atlas';
+  const father = normalizeNamePart(fatherName) || 'student';
   const base = `${first}.${father}`;
   let institutionalEmail = `${base}@ngu.edu.et`;
   let suffix = 1;
 
-  while (await prisma.user.findUnique({ where: { institutionalEmail } })) {
+  while (await client.user.findUnique({ where: { institutionalEmail } })) {
     institutionalEmail = `${base}${suffix}@ngu.edu.et`;
     suffix += 1;
   }
@@ -425,14 +430,27 @@ const updateRegistrationStatus = async (req, res) => {
     const { id } = req.params;
     const { status, rejectionReason } = req.body;
 
+    if (status === 'APPROVED') {
+      const result = await approveRegistration(id, req.user.id);
+      return res.status(200).json({
+        success: true,
+        message: result.alreadyApproved ? 'Registration was already approved' : 'Registration approved',
+        data: result,
+      });
+    }
+
+    if (status === 'REJECTED') {
+      const registration = await rejectRegistration(id, rejectionReason, req.user.id);
+      return res.status(200).json({ success: true, data: registration });
+    }
+
+    if (!['DRAFT', 'SUBMITTED', 'WAITLISTED'].includes(status)) {
+      return res.status(400).json({ success: false, message: `Unsupported registration status: ${status}` });
+    }
+
     const registration = await prisma.semesterRegistration.update({
       where: { id },
-      data: {
-        status,
-        approvedBy: status === 'APPROVED' ? req.user.id : null,
-        approvedAt: status === 'APPROVED' ? new Date() : null,
-        rejectionReason: status === 'REJECTED' ? rejectionReason : null,
-      },
+      data: { status, rejectionReason: status === 'REJECTED' ? rejectionReason : null },
       include: {
         student: { include: { user: { select: { name: true } } } },
         registrationCourse: true,
@@ -440,54 +458,19 @@ const updateRegistrationStatus = async (req, res) => {
       },
     });
 
-    if (status === 'APPROVED') {
-      const crypto = require('crypto');
-      for (const regCourse of registration.registrationCourse) {
-        await prisma.enrollment.create({
-          data: {
-            id: crypto.randomUUID(),
-            studentId: registration.studentId,
-            courseId: regCourse.courseId,
-            semesterId: registration.semesterId,
-            status: 'ENROLLED',
-          },
-        });
-      }
-      for (const regCourse of registration.registrationCourse) {
-        await prisma.course.update({
-          where: { id: regCourse.courseId },
-          data: { currentEnrollment: { increment: 1 } },
-        });
-      }
-    }
-
-    // Send notification to student
-    await sendNotification(
-      registration.student.userId,
-      `Registration ${status === 'APPROVED' ? 'Approved' : 'Rejected'}`,
-      status === 'APPROVED' 
-        ? `Congratulations! Your registration for ${registration.academicSemester.name} has been approved.` 
-        : `Your registration for ${registration.academicSemester.name} was rejected. Reason: ${rejectionReason || 'Not specified'}`,
-      status === 'APPROVED' ? 'SUCCESS' : 'ERROR'
-    );
-
-    // Audit log
-    await logAction(
-      req.user.id,
-      `${status}_REGISTRATION`,
-      'SemesterRegistration',
-      { registrationId: id, studentId: registration.studentId }
-    );
-
-    res.status(200).json({
-      success: true,
-      data: registration,
+    await logAction(req.user.id, `${status}_REGISTRATION`, 'SemesterRegistration', {
+      registrationId: id,
+      studentId: registration.studentId,
     });
+
+    res.status(200).json({ success: true, data: registration });
   } catch (error) {
     console.error('Update registration status error:', error);
-    res.status(500).json({
+    const statusCode = error instanceof RegistrationError ? error.statusCode : 500;
+    res.status(statusCode).json({
       success: false,
-      message: 'Server error while updating registration status',
+      message: statusCode === 500 ? 'Server error while updating registration status' : error.message,
+      ...(error.details || {}),
     });
   }
 };
@@ -596,113 +579,54 @@ const submitApplication = async (req, res) => {
       },
     };
 
-    const effectiveFatherName = fatherName || lastName;
-    const tempPassword = generateTemporaryPassword();
-    const hashedPassword = await hashPassword(tempPassword);
-    const institutionalEmail = await generateInstitutionalEmail(firstName, effectiveFatherName);
-
-    const { application, student, user } = await prisma.$transaction(async (tx) => {
-      const createdApplication = await tx.admissionApplication.create({
-        data: {
-          id: crypto.randomUUID(),
-          applicationNumber,
-          firstName,
-          lastName,
-          email,
-          phone,
-          dateOfBirth: parsedDateOfBirth,
-          gender: gender || null,
-          nationality: nationality || 'Ethiopian',
-          address: address || null,
-          programId,
-          intakeSemesterId,
-          previousSchool: previousSchool || null,
-          previousGrade: previousGrade ? parseFloat(previousGrade) : null,
-          documents,
-          updatedAt: new Date(),
-        },
-        include: {
-          program: {
-            select: {
-              name: true,
-              code: true,
-              departmentId: true,
-              department: { select: { code: true } },
-            },
-          },
-          academicSemester: { select: { name: true } },
-        },
-      });
-
-      const createdUser = await tx.user.create({
-        data: {
-          id: crypto.randomUUID(),
-          name: `${firstName} ${lastName}`,
-          institutionalEmail,
-          recoveryEmail: email,
-          password: hashedPassword,
-          role: 'STUDENT',
-          profileImage: photoUrl || null,
-          emailVerified: true,
-          isFirstLogin: true,
-          updatedAt: new Date(),
-        },
-      });
-
-      const fallbackDepartment = !createdApplication.program.departmentId ? await getGeneralStudiesDepartment() : null;
-      const resolvedDepartmentId = createdApplication.program.departmentId || fallbackDepartment.id;
-      const studentId = await generateStudentId(tx, createdApplication.program?.department?.code || fallbackDepartment?.code || 'GEN');
-      const studentCreateData = {
-          id: crypto.randomUUID(),
-          userId: createdUser.id,
-          studentId,
-          firstName,
-          fatherName: effectiveFatherName,
-          email: institutionalEmail,
-          isFirstLogin: true,
-          profileCompleted: Boolean(createdApplication.programId && resolvedDepartmentId && firstName && effectiveFatherName),
-          enrollmentYear: new Date().getFullYear(),
-          programId: createdApplication.programId,
-          departmentId: resolvedDepartmentId,
-          currentYear: 1,
-          currentSemester: 'FALL',
-          admissionId: createdApplication.id,
-          updatedAt: new Date(),
-      };
-      console.log('🧩 Admission student Prisma input:', studentCreateData);
-      const createdStudent = await tx.student.create({ data: studentCreateData });
-
-      await tx.admissionApplication.update({
-        where: { id: createdApplication.id },
-        data: { status: 'ENROLLED' },
-      });
-
-      return { application: createdApplication, user: createdUser, student: createdStudent };
+    // Applications are stored only. No user account is created until the
+    // registrar accepts the application (see processApplication).
+    const application = await prisma.admissionApplication.create({
+      data: {
+        id: crypto.randomUUID(),
+        applicationNumber,
+        firstName,
+        lastName,
+        email,
+        phone,
+        dateOfBirth: parsedDateOfBirth,
+        gender: gender || null,
+        nationality: nationality || 'Ethiopian',
+        address: address || null,
+        programId,
+        intakeSemesterId,
+        previousSchool: previousSchool || null,
+        previousGrade: previousGrade ? parseFloat(previousGrade) : null,
+        documents,
+        updatedAt: new Date(),
+      },
+      include: {
+        program: { select: { name: true, code: true } },
+        academicSemester: { select: { name: true } },
+      },
     });
 
-    const usersToNotify = await prisma.user.findMany({
-      where: { role: { in: ['ADMIN', 'REGISTRAR', 'INSTRUCTOR'] } },
+    const reviewers = await prisma.user.findMany({
+      where: { role: { in: ['ADMIN', 'REGISTRAR'] } },
       select: { id: true },
     });
     await Promise.all(
-      usersToNotify.map((u) =>
+      reviewers.map((u) =>
         sendNotification(
           u.id,
-          'New Student Registered',
-          `New student registered: ${firstName} ${lastName} (${student.studentId})`,
-          'SUCCESS'
+          'New Admission Application',
+          `${firstName} ${lastName} applied for ${application.program.name} (${application.applicationNumber}).`,
+          'INFO'
         )
       )
     );
 
     res.status(201).json({
       success: true,
-      message: 'Application submitted and account created successfully',
+      message: 'Application submitted successfully. It will be reviewed by the registrar.',
       data: {
         applicationNumber: application.applicationNumber,
-        studentId: student.studentId,
-        institutionalEmail: user.institutionalEmail,
-        temporaryPassword: tempPassword,
+        status: application.status,
         program: application.program.name,
         intake: application.academicSemester.name,
       },
@@ -764,14 +688,16 @@ const processApplication = async (req, res) => {
     const { id } = req.params;
     const { status, notes } = req.body;
 
-    const application = await prisma.admissionApplication.update({
+    const allowedStatuses = ['ACCEPTED', 'REJECTED', 'WAITLISTED', 'DOCUMENTS_PENDING', 'UNDER_REVIEW'];
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status. Expected one of: ${allowedStatuses.join(', ')}`,
+      });
+    }
+
+    const application = await prisma.admissionApplication.findUnique({
       where: { id },
-      data: {
-        status,
-        reviewedBy: req.user.id,
-        reviewedAt: new Date(),
-        notes,
-      },
       include: {
         program: {
           select: {
@@ -780,91 +706,202 @@ const processApplication = async (req, res) => {
             department: { select: { code: true } },
           },
         },
+        academicSemester: { select: { id: true, name: true, type: true } },
       },
     });
 
-    if (status === 'ACCEPTED') {
-      const baseLocal = `${application.firstName.toLowerCase()}.${application.lastName.toLowerCase()}`.replace(/[^a-z0-9.]/g, '');
-      let institutionalEmail = `${baseLocal}@ngu.edu.et`;
-      let suffix = 0;
-      while (await prisma.user.findUnique({ where: { institutionalEmail } })) {
-        suffix += 1;
-        institutionalEmail = `${baseLocal}${suffix}@ngu.edu.et`;
-      }
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
 
-      const tempPassword = Math.random().toString(36).slice(-8) + 'A1!';
-      const bcrypt = require('bcryptjs');
-      const hashedPassword = await bcrypt.hash(tempPassword, 12);
-      const crypto = require('crypto');
-
-      const user = await prisma.user.create({
+    // ── Non-acceptance decisions only update the application record ──
+    if (status !== 'ACCEPTED') {
+      const updated = await prisma.admissionApplication.update({
+        where: { id },
         data: {
-          id: crypto.randomUUID(),
-          name: `${application.firstName} ${application.lastName}`,
-          institutionalEmail,
-          recoveryEmail: application.email,
-          password: hashedPassword,
-          role: 'STUDENT',
-          profileImage: application.documents?.photoUrl || null,
-          emailVerified: true,
-          isFirstLogin: true,
-          updatedAt: new Date(),
+          status,
+          reviewedBy: req.user.id,
+          reviewedAt: new Date(),
+          notes: notes ?? null,
         },
       });
 
-      const year = new Date().getFullYear().toString().slice(-2);
-      const deptCode = (application.program?.department?.code || 'GEN').toUpperCase().slice(0, 3).padEnd(3, 'X');
-      const count = await prisma.student.count();
-      const studentId = `${deptCode}${year}${(count + 1).toString().padStart(4, '0')}`;
-
-      const fallbackDepartment = !application.program.departmentId ? await getGeneralStudiesDepartment() : null;
-      const resolvedDepartmentId = application.program.departmentId || fallbackDepartment.id;
-      const studentCreateData = {
-          id: crypto.randomUUID(),
-          userId: user.id,
-          studentId,
-          firstName: application.firstName,
-          fatherName: application.lastName,
-          email: institutionalEmail,
-          isFirstLogin: true,
-          profileCompleted: Boolean(application.programId && resolvedDepartmentId && application.firstName && application.lastName),
-          enrollmentYear: new Date().getFullYear(),
-          programId: application.programId,
-          departmentId: resolvedDepartmentId,
-          currentYear: 1,
-          currentSemester: 'FALL',
-          admissionId: application.id,
-          updatedAt: new Date(),
-      };
-      console.log('🧩 Process application student Prisma input:', studentCreateData);
-      const student = await prisma.student.create({ data: studentCreateData });
-
-      await prisma.admissionApplication.update({
-        where: { id },
-        data: { status: 'ENROLLED' },
+      await logAction(req.user.id, `ADMISSION_${status}`, 'AdmissionApplication', {
+        applicationId: id,
+        applicationNumber: updated.applicationNumber,
       });
 
       return res.status(200).json({
         success: true,
-        message: 'Application accepted and student account created',
+        message: `Application ${status.toLowerCase().replace(/_/g, ' ')}`,
         data: {
-          applicationNumber: application.applicationNumber,
-          studentId: student.studentId,
-          institutionalEmail: user.institutionalEmail,
-          temporaryPassword: tempPassword,
+          applicationNumber: updated.applicationNumber,
+          status: updated.status,
         },
       });
     }
 
+    // ── Acceptance: create exactly one student account, transactionally ──
+    let outcome = null;
+    for (let attempt = 0; attempt < 3 && !outcome; attempt += 1) {
+      try {
+        outcome = await prisma.$transaction(async (tx) => {
+          // Already converted in an earlier request — never create a duplicate.
+          const existingStudent = await tx.student.findFirst({
+            where: { admissionId: id },
+            include: { user: { select: { id: true, institutionalEmail: true } } },
+          });
+          if (existingStudent) {
+            return { alreadyProcessed: true, student: existingStudent };
+          }
+
+          // Atomically claim the application so concurrent accepts cannot both
+          // create an account. The conditional update locks and re-checks the row.
+          const claimed = await tx.admissionApplication.updateMany({
+            where: {
+              id,
+              status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'DOCUMENTS_PENDING', 'WAITLISTED', 'ACCEPTED'] },
+            },
+            data: {
+              status: 'ENROLLED',
+              reviewedBy: req.user.id,
+              reviewedAt: new Date(),
+              notes: notes ?? null,
+            },
+          });
+
+          if (claimed.count === 0) {
+            const raced = await tx.student.findFirst({
+              where: { admissionId: id },
+              include: { user: { select: { id: true, institutionalEmail: true } } },
+            });
+            if (raced) return { alreadyProcessed: true, student: raced };
+            throw Object.assign(
+              new Error('Application is not in a reviewable state.'),
+              { statusCode: 409 }
+            );
+          }
+
+          const documents = application.documents || {};
+          const personal = documents.personal || {};
+          const effectiveFatherName = personal.fatherName || application.lastName;
+          const institutionalEmail = await generateInstitutionalEmail(
+            application.firstName,
+            effectiveFatherName,
+            tx
+          );
+          const temporaryPassword = generateTemporaryPassword();
+          const hashedPassword = await hashPassword(temporaryPassword);
+
+          const user = await tx.user.create({
+            data: {
+              id: crypto.randomUUID(),
+              name: `${application.firstName} ${application.lastName}`,
+              institutionalEmail,
+              recoveryEmail: application.email,
+              password: hashedPassword,
+              role: 'STUDENT',
+              profileImage: documents.photoUrl || null,
+              emailVerified: true,
+              isFirstLogin: true,
+              updatedAt: new Date(),
+            },
+          });
+
+          const fallbackDepartment = !application.program.departmentId
+            ? await getGeneralStudiesDepartment()
+            : null;
+          const resolvedDepartmentId = application.program.departmentId || fallbackDepartment.id;
+          const departmentCode =
+            application.program?.department?.code || fallbackDepartment?.code || 'GEN';
+          const studentId = await generateStudentId(tx, departmentCode);
+
+          const student = await tx.student.create({
+            data: {
+              id: crypto.randomUUID(),
+              userId: user.id,
+              studentId,
+              firstName: application.firstName,
+              fatherName: effectiveFatherName,
+              email: institutionalEmail,
+              isFirstLogin: true,
+              profileCompleted: true,
+              enrollmentYear: new Date().getFullYear(),
+              programId: application.programId,
+              departmentId: resolvedDepartmentId,
+              currentYear: 1,
+              currentSemester: application.academicSemester.type,
+              currentSemesterId: application.academicSemester.id,
+              admissionId: application.id,
+              academicLevel: 'FRESHMAN',
+              status: 'ACTIVE',
+              updatedAt: new Date(),
+            },
+            include: { user: { select: { id: true, institutionalEmail: true } } },
+          });
+
+          return { alreadyProcessed: false, student, user, temporaryPassword };
+        });
+      } catch (error) {
+        // A concurrent request may have taken the same generated email or
+        // student ID. The transaction rolled back cleanly, so retry.
+        if (error.code === 'P2002' && attempt < 2) continue;
+        throw error;
+      }
+    }
+
+    if (!outcome) {
+      return res.status(500).json({
+        success: false,
+        message: 'Could not create the student account. Please retry.',
+      });
+    }
+
+    await logAction(req.user.id, 'ACCEPT_ADMISSION', 'AdmissionApplication', {
+      applicationId: id,
+      applicationNumber: application.applicationNumber,
+      studentId: outcome.student.studentId,
+      alreadyProcessed: outcome.alreadyProcessed,
+    });
+
+    if (outcome.alreadyProcessed) {
+      return res.status(200).json({
+        success: true,
+        message: 'Application was already accepted. The student account already exists.',
+        data: {
+          applicationNumber: application.applicationNumber,
+          studentId: outcome.student.studentId,
+          institutionalEmail: outcome.student.user?.institutionalEmail || outcome.student.email,
+          alreadyProcessed: true,
+        },
+      });
+    }
+
+    await sendNotification(
+      outcome.user.id,
+      'Welcome to New Generation University College',
+      `Your admission has been approved. Your student ID is ${outcome.student.studentId}. Please sign in and change your temporary password on first login.`,
+      'SUCCESS'
+    );
+
     res.status(200).json({
       success: true,
-      message: `Application ${status.toLowerCase()}`,
+      message: 'Application accepted and student account created. Show these credentials to the student once.',
+      data: {
+        applicationNumber: application.applicationNumber,
+        studentId: outcome.student.studentId,
+        institutionalEmail: outcome.user.institutionalEmail,
+        temporaryPassword: outcome.temporaryPassword,
+        alreadyProcessed: false,
+      },
     });
   } catch (error) {
     console.error('Process application error:', error);
-    res.status(500).json({
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
       success: false,
-      message: 'Server error while processing application',
+      message: statusCode === 409 ? error.message : 'Server error while processing application',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined,
     });
   }
 };
@@ -1080,111 +1117,41 @@ const closeSemesterRegistration = async (req, res) => {
   }
 };
 
-// ── Approve registration + auto-assign curriculum courses ────
+// ── Approve/reject a registration (single implementation) ────
 const approveRegistrationWithCourses = async (req, res) => {
   try {
     const { id } = req.params;
-    const { rejectionReason } = req.body;
     const action = req.body.status || 'APPROVED';
 
-    const registration = await prisma.semesterRegistration.findUnique({
-      where: { id },
-      include: {
-        student: {
-          include: {
-            user: { select: { id: true, name: true } },
-            program: true,
-          },
-        },
-        academicSemester: { select: { id: true, name: true } },
-      },
-    });
-
-    if (!registration) return res.status(404).json({ success: false, message: 'Registration not found' });
-
-    if (action === 'APPROVED') {
-      const student = registration.student;
-      const semNumber = student.currentSemester === 'FALL' ? 1 : 2;
-
-      // Get curriculum courses
-      const programCourses = await prisma.programCourse.findMany({
-        where: { programId: student.programId, year: student.currentYear, semester: semNumber },
-        include: {
-          course: {
-            include: { sections: { where: { semesterId: registration.semesterId }, take: 1 } },
-          },
-        },
-      });
-
-      await prisma.$transaction(async (tx) => {
-        // Update registration status
-        await tx.semesterRegistration.update({
-          where: { id },
-          data: { status: 'APPROVED', approvedBy: req.user.id, approvedAt: new Date() },
-        });
-
-        // Clear old registration courses and re-add from curriculum
-        await tx.registrationCourse.deleteMany({ where: { registrationId: id } });
-
-        for (const pc of programCourses) {
-          await tx.registrationCourse.upsert({
-            where: { registrationId_courseId: { registrationId: id, courseId: pc.courseId } },
-            update: {},
-            create: { id: crypto.randomUUID(), registrationId: id, courseId: pc.courseId },
-          });
-
-          // Section enrollment
-          const section = pc.course.sections?.[0];
-          if (section) {
-            const exists = await tx.sectionEnrollment.findUnique({
-              where: { studentId_sectionId: { studentId: student.id, sectionId: section.id } },
-            });
-            if (!exists) {
-              await tx.sectionEnrollment.create({
-                data: { id: crypto.randomUUID(), studentId: student.id, sectionId: section.id, status: 'ENROLLED' },
-              });
-            }
-          }
-
-          // Legacy enrollment
-          const legacyExists = await tx.enrollment.findUnique({
-            where: { studentId_courseId_semesterId: { studentId: student.id, courseId: pc.courseId, semesterId: registration.semesterId } },
-          });
-          if (!legacyExists) {
-            await tx.enrollment.create({
-              data: { id: crypto.randomUUID(), studentId: student.id, courseId: pc.courseId, semesterId: registration.semesterId, status: 'ENROLLED' },
-            });
-            await tx.course.update({ where: { id: pc.courseId }, data: { currentEnrollment: { increment: 1 } } });
-          }
-        }
-      });
-
-      // Notify student
-      await sendNotification(
-        student.user.id,
-        'Registration Approved',
-        `Your registration for ${registration.academicSemester.name} has been approved. ${programCourses.length} courses have been assigned to your account.`,
-        'SUCCESS'
-      );
-    } else {
-      await prisma.semesterRegistration.update({
-        where: { id },
-        data: { status: 'REJECTED', rejectionReason: rejectionReason || 'Not specified' },
-      });
-      await sendNotification(
-        registration.student.user.id,
-        'Registration Rejected',
-        `Your registration for ${registration.academicSemester.name} was rejected. Reason: ${rejectionReason || 'Not specified'}`,
-        'ERROR'
-      );
+    if (action === 'REJECTED') {
+      const registration = await rejectRegistration(id, req.body.rejectionReason, req.user.id);
+      return res.status(200).json({ success: true, message: 'Registration rejected', data: registration });
     }
 
-    await logAction(req.user.id, `${action}_REGISTRATION`, 'SemesterRegistration', { registrationId: id });
+    if (action !== 'APPROVED') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only APPROVED or REJECTED actions are supported.',
+      });
+    }
 
-    res.status(200).json({ success: true, message: `Registration ${action.toLowerCase()}` });
+    const result = await approveRegistration(id, req.user.id);
+
+    res.status(200).json({
+      success: true,
+      message: result.alreadyApproved
+        ? 'Registration was already approved. No duplicate enrollments were created.'
+        : `Registration approved: ${result.courseCount} courses, ${result.totalCredits} credits.`,
+      data: result,
+    });
   } catch (error) {
     console.error('Approve registration error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    const statusCode = error instanceof RegistrationError ? error.statusCode : 500;
+    res.status(statusCode).json({
+      success: false,
+      message: statusCode === 500 ? 'Server error while approving registration' : error.message,
+      ...(error.details || {}),
+    });
   }
 };
 
@@ -1257,4 +1224,8 @@ module.exports = {
   graduateStudentHandler,
   checkGraduationHandler,
   bulkProgressHandler,
+  // Exported for unit tests (account creation helpers).
+  generateInstitutionalEmail,
+  generateStudentId,
+  generateTemporaryPassword,
 };

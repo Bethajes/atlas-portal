@@ -533,31 +533,31 @@ const Apply = () => {
                 <h2 className="text-3xl font-black text-gray-900 mb-4">Application Submitted Successfully</h2>
                 <p className="text-emerald-600 font-bold mb-3">Submission saved successfully</p>
                 <p className="text-gray-500 text-lg mb-8 max-w-md mx-auto leading-relaxed">
-                  Thank you for applying to New Generation University College. Your student account has been automatically created.
+                  Thank you for applying to New Generation University College. Your application will be reviewed by the registrar. A student account will only be created if your application is accepted.
                 </p>
 
                 {accountInfo && (
                   <div className="bg-brand-50 border border-brand-100 rounded-3xl p-8 mb-10 max-w-lg mx-auto text-left">
                     <h3 className="text-blue-900 font-bold text-lg mb-4 flex items-center gap-2">
-                      <ShieldCheck className="w-6 h-6 text-brand-600" /> Account Credentials
+                      <ShieldCheck className="w-6 h-6 text-brand-600" /> Application Reference
                     </h3>
                     <div className="space-y-4">
                       <div>
-                        <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-1">Institutional Email</p>
-                        <p className="text-lg font-bold text-blue-900 break-all">{accountInfo.institutionalEmail}</p>
+                        <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-1">Application Number</p>
+                        <p className="text-lg font-bold text-blue-900 break-all">{accountInfo.applicationNumber}</p>
                       </div>
                       <div>
-                        <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-1">Temporary Password</p>
-                        <div className="bg-white border border-brand-200 rounded-xl px-4 py-3 font-mono text-xl font-black text-brand-600 shadow-sm select-all">
-                          {accountInfo.temporaryPassword}
-                        </div>
-                        <p className="text-[10px] text-blue-400 mt-2 font-bold italic">Please save this password securely. You will be required to change it on your first login.</p>
+                        <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-1">Program</p>
+                        <p className="text-lg font-bold text-blue-900">{accountInfo.program}</p>
                       </div>
-                      <div className="pt-2 border-t border-brand-100">
-                        <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-1">Student ID</p>
-                        <p className="text-lg font-bold text-blue-900">{accountInfo.studentId}</p>
+                      <div>
+                        <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-1">Intake</p>
+                        <p className="text-lg font-bold text-blue-900">{accountInfo.intake}</p>
                       </div>
                     </div>
+                    <p className="text-xs text-blue-500 mt-5 leading-relaxed">
+                      Keep your application number for follow-up. If accepted, the registrar will provide your institutional email and temporary password.
+                    </p>
                   </div>
                 )}
 

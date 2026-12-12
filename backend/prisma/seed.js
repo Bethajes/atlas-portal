@@ -28,6 +28,14 @@ async function main() {
   const year = new Date().getFullYear();
 
   // ══════════════════════════════════════════════════════════════
+  // 0. INSTITUTIONAL POLICY SETTINGS
+  // ══════════════════════════════════════════════════════════════
+  console.log('Seeding institutional policy settings...');
+  const { ensureDefaultSettings } = require('../src/services/settings.service');
+  await ensureDefaultSettings();
+  console.log('  ✓ policy settings ready');
+
+  // ══════════════════════════════════════════════════════════════
   // 1. DEPARTMENTS  (10 departments)
   // ══════════════════════════════════════════════════════════════
   console.log('Seeding departments...');

@@ -1,4 +1,37 @@
-# 🎓 IMPLEMENTATION SUMMARY: CLASS/SECTION ASSIGNMENT SYSTEM UPGRADE
+# 🎓 IMPLEMENTATION SUMMARY
+
+## Phase 0 Stabilization (Current — 2026-12-12)
+
+Phase 0 hardened the existing Portal without rebuilding it or removing data.
+For full details and test credentials, see `SYSTEM_STATUS.md`.
+
+**Delivered**
+- `SystemSetting` policy store + `settings.service.js`; defaults seeded. No policy
+  thresholds are hard-coded in new flows.
+- Admissions: applications no longer create accounts. Registrar acceptance
+  transactionally creates exactly one user/student and returns credentials once;
+  repeated or concurrent accepts are idempotent. Self-registration returns 403.
+- Registration: shared `registration.service.js` enforces window, eligibility,
+  curriculum, duplicate/completed courses, prerequisites, credit limits, section
+  capacity, and prior-balance financial holds. Students choose sections;
+  `RegistrationCourse.sectionId` added. Approval is idempotent and creates
+  section + legacy enrollments once.
+- Grading: one 4.0 scale and weighted CGPA in `grading.service.js`; grades update
+  both enrollment models and persist recalculated CGPA/credits.
+- Lifecycle: configurable progression/graduation rules, live academic record,
+  transactional promotion/graduation, audit logging, probation handling.
+- Section optimization: real `/api/sections/optimization` analysis; demo mocks
+  and fake apply actions removed.
+- Tests: 53 backend `node:test` tests; frontend remains 82/82; production build
+  passes.
+
+**Phase 0 migrations**
+- `20261212091301_add_system_settings`
+- `20261212091634_add_registration_section`
+
+---
+
+## Section Assignment Upgrade (Prior Phase)
 
 ## 🎉 PROJECT COMPLETION STATUS: 100% ✅
 
@@ -118,8 +151,9 @@ A **complete, production-ready, intelligent academic section allocation system**
 - Instructor workload analysis
 - Schedule conflict detection
 - Actionable recommendations
-- One-click "Apply" for fixes
-- Mock data generation for demo
+- Read-only recommendations (no unconfirmed automated changes)
+- Live data from `GET /api/sections/optimization`
+- Error and retry states
 - **Lines**: 350+
 
 **Total Frontend Code**: 2,000+ lines of production-ready React
@@ -199,7 +233,7 @@ A **complete, production-ready, intelligent academic section allocation system**
 
 ### Backend
 - **Language**: JavaScript (Node.js)
-- **Framework**: Express.js 4.x
+- **Framework**: Express.js 5.x
 - **ORM**: Prisma 5.22.0
 - **Database**: PostgreSQL
 - **Auth**: JWT (via middleware)
@@ -207,7 +241,7 @@ A **complete, production-ready, intelligent academic section allocation system**
 - **Error Handling**: Comprehensive try-catch + status codes
 
 ### Frontend
-- **Library**: React 18.x
+- **Library**: React 19.x
 - **Build Tool**: Vite
 - **Styling**: Tailwind CSS
 - **Animations**: Framer Motion
@@ -253,7 +287,8 @@ A **complete, production-ready, intelligent academic section allocation system**
      - Overcrowded/underfilled sections
      - Instructor workload issues
      - Schedule conflicts
-   - Click "Apply" on recommendations
+   - Review the recommendations and apply changes manually through the normal
+     section editing workflow (analysis is read-only)
 
 5. **Export Data**
    - Click "Export" button
@@ -342,6 +377,12 @@ backend/prisma/migrations/
 
 ## ✅ TESTING CHECKLIST
 
+Automated (Phase 0):
+- ✅ Backend `npm test` — 53 node:test tests pass
+- ✅ Frontend `npm test` — 82 tests in 19 files pass
+- ✅ Frontend `npm run build` passes
+- ✅ Backend syntax checks pass
+
 Manual Testing Performed:
 - ✅ Backend server starts without errors
 - ✅ Database migrations applied successfully
@@ -374,7 +415,7 @@ Manual Testing Performed:
 
 ### Next Steps (Optional):
 1. Add CSV import for bulk student assignment
-2. Implement notification system
+2. Extend notification delivery beyond in-app records (email/SMS)
 3. Add analytics charts (using Recharts)
 4. Create mobile app version
 5. Add room scheduling integration

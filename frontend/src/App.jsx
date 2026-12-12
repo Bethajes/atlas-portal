@@ -4,7 +4,6 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import ProtectedRoute from './routes/ProtectedRoute';
 import Login from './pages/Login';
-import Register from './pages/Register';
 import StudentDashboard from './pages/StudentDashboard';
 import InstructorDashboard from './pages/InstructorDashboard';
 import AdminDashboard from './pages/AdminDashboard';
@@ -18,7 +17,6 @@ import Apply from './pages/Apply';
 import ChangePassword from './pages/ChangePassword';
 import ForgotPassword from './pages/ForgotPassword';
 import StudentRegistration from './pages/StudentRegistration';
-import StudentPortalRegistration from './pages/StudentPortalRegistration';
 import DepartmentHeadDashboard from './pages/DepartmentHeadDashboard';
 import PaymentPage from './pages/PaymentPage';
 import ChapaPaymentPage from './pages/ChapaPaymentPage';
@@ -77,8 +75,8 @@ export default function App() {
           {/* Public */}
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/student-registration" element={<StudentPortalRegistration />} />
+          <Route path="/register" element={<Navigate to="/apply" replace />} />
+          <Route path="/student-registration" element={<Navigate to="/apply" replace />} />
           <Route path="/apply" element={<Apply />} />
           <Route path="/change-password" element={
             <ProtectedRoute>

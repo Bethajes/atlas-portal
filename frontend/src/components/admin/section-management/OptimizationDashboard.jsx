@@ -1,127 +1,54 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useEffect, useCallback, createElement } from 'react';
+import { motion as Motion } from 'framer-motion';
 import {
-  AlertTriangle, TrendingUp, Users, Clock, BarChart3,
-  RefreshCw, CheckCircle, XCircle, AlertCircle
+  AlertTriangle, TrendingUp, Clock, BarChart3,
+  RefreshCw, CheckCircle, XCircle,
 } from 'lucide-react';
 import api from '../../../api/axios';
-import toast from 'react-hot-toast';
+
+const SummaryCard = ({ icon, tone, label, value, delay = 0 }) => (
+  <Motion.div
+    initial={{ opacity: 0, y: 20 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={{ delay }}
+    className="bg-white p-6 rounded-lg border border-gray-200"
+  >
+    <div className="flex items-center">
+      <div className={`p-2 rounded-lg ${tone}`}>
+        {createElement(icon, { className: 'w-6 h-6' })}
+      </div>
+      <div className="ml-4">
+        <p className="text-sm font-medium text-gray-600">{label}</p>
+        <p className="text-2xl font-bold text-gray-900">{value}</p>
+      </div>
+    </div>
+  </Motion.div>
+);
 
 export default function OptimizationDashboard({ semesterId, departmentId }) {
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [applyingFix, setApplyingFix] = useState(null);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    fetchAnalysis();
-  }, [semesterId, departmentId]);
-
-  const fetchAnalysis = async () => {
+  const fetchAnalysis = useCallback(async () => {
     try {
       setLoading(true);
-      // This would be a new API endpoint for optimization analysis
-      const response = await api.get('/optimization/analyze', {
-        params: { semesterId, departmentId }
+      setError('');
+      const response = await api.get('/sections/optimization', {
+        params: { semesterId, departmentId },
       });
       setAnalysis(response.data.data);
-    } catch (error) {
-      // For now, generate mock data
-      setAnalysis(generateMockAnalysis());
+    } catch (err) {
+      setAnalysis(null);
+      setError(err.response?.data?.message || 'Failed to load section analysis.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [semesterId, departmentId]);
 
-  const generateMockAnalysis = () => {
-    return {
-      overcrowdedSections: [
-        {
-          id: 'sec-1',
-          sectionCode: 'CS101-A',
-          courseTitle: 'Introduction to Computer Science',
-          enrolled: 45,
-          capacity: 40,
-          utilization: 112.5,
-          instructor: 'Dr. Smith',
-          recommendations: [
-            {
-              type: 'move_students',
-              description: 'Move 5 students to CS101-B',
-              impact: 'Resolves overcrowding',
-              action: 'auto'
-            }
-          ]
-        }
-      ],
-      underfilledSections: [
-        {
-          id: 'sec-2',
-          sectionCode: 'MATH201-B',
-          courseTitle: 'Calculus II',
-          enrolled: 15,
-          capacity: 40,
-          utilization: 37.5,
-          instructor: 'Dr. Johnson',
-          recommendations: [
-            {
-              type: 'merge_sections',
-              description: 'Consider merging with MATH201-A',
-              impact: 'Optimizes resource usage',
-              action: 'manual'
-            }
-          ]
-        }
-      ],
-      instructorWorkload: [
-        {
-          instructorId: 'ins-1',
-          instructorName: 'Dr. Smith',
-          totalHours: 24,
-          maxHours: 20,
-          sections: ['CS101-A', 'CS201-A', 'CS301-A'],
-          status: 'overloaded',
-          recommendations: [
-            {
-              type: 'reassign_section',
-              description: 'Reassign CS301-A to another instructor',
-              impact: 'Balances workload',
-              action: 'manual'
-            }
-          ]
-        }
-      ],
-      scheduleConflicts: [
-        {
-          section1: 'CS101-A',
-          section2: 'CS102-A',
-          instructor: 'Dr. Smith',
-          time: 'Mon 9:00-10:30',
-          type: 'instructor_conflict',
-          resolution: 'Change CS102-A to Tue 9:00-10:30'
-        }
-      ],
-      summary: {
-        totalSections: 150,
-        optimizedSections: 120,
-        issuesFound: 15,
-        potentialSavings: '$50,000'
-      }
-    };
-  };
-
-  const applyRecommendation = async (recommendation, sectionId) => {
-    setApplyingFix(sectionId);
-    try {
-      // This would call the appropriate API endpoint
-      await new Promise(resolve => setTimeout(resolve, 2000)); // Mock delay
-      toast.success('Recommendation applied successfully');
-      fetchAnalysis(); // Refresh data
-    } catch (error) {
-      toast.error('Failed to apply recommendation');
-    } finally {
-      setApplyingFix(null);
-    }
-  };
+  useEffect(() => {
+    fetchAnalysis();
+  }, [fetchAnalysis]);
 
   if (loading) {
     return (
@@ -132,85 +59,35 @@ export default function OptimizationDashboard({ semesterId, departmentId }) {
     );
   }
 
+  if (error || !analysis) {
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-lg p-8 text-center">
+        <XCircle className="w-10 h-10 text-red-500 mx-auto mb-3" />
+        <p className="text-red-800 font-semibold">{error || 'Analysis unavailable.'}</p>
+        <button
+          type="button"
+          onClick={fetchAnalysis}
+          className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-bold hover:bg-red-700"
+        >
+          <RefreshCw className="w-4 h-4" /> Retry
+        </button>
+      </div>
+    );
+  }
+
+  const summary = analysis.summary;
+
   return (
     <div className="space-y-8">
-      {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white p-6 rounded-lg border border-gray-200"
-        >
-          <div className="flex items-center">
-            <div className="p-2 bg-brand-100 rounded-lg">
-              <BarChart3 className="w-6 h-6 text-brand-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">Total Sections</p>
-              <p className="text-2xl font-bold text-gray-900">{analysis.summary.totalSections}</p>
-            </div>
-          </div>
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="bg-white p-6 rounded-lg border border-gray-200"
-        >
-          <div className="flex items-center">
-            <div className="p-2 bg-green-100 rounded-lg">
-              <CheckCircle className="w-6 h-6 text-green-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">Optimized</p>
-              <p className="text-2xl font-bold text-gray-900">{analysis.summary.optimizedSections}</p>
-            </div>
-          </div>
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="bg-white p-6 rounded-lg border border-gray-200"
-        >
-          <div className="flex items-center">
-            <div className="p-2 bg-red-100 rounded-lg">
-              <AlertTriangle className="w-6 h-6 text-red-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">Issues Found</p>
-              <p className="text-2xl font-bold text-gray-900">{analysis.summary.issuesFound}</p>
-            </div>
-          </div>
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="bg-white p-6 rounded-lg border border-gray-200"
-        >
-          <div className="flex items-center">
-            <div className="p-2 bg-green-100 rounded-lg">
-              <TrendingUp className="w-6 h-6 text-green-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">Potential Savings</p>
-              <p className="text-2xl font-bold text-gray-900">{analysis.summary.potentialSavings}</p>
-            </div>
-          </div>
-        </motion.div>
+        <SummaryCard icon={BarChart3} tone="bg-brand-100 text-brand-600" label="Total Sections" value={summary.totalSections} />
+        <SummaryCard icon={CheckCircle} tone="bg-green-100 text-green-600" label="Optimized" value={summary.optimizedSections} delay={0.1} />
+        <SummaryCard icon={AlertTriangle} tone="bg-red-100 text-red-600" label="Issues Found" value={summary.issuesFound} delay={0.2} />
+        <SummaryCard icon={TrendingUp} tone="bg-green-100 text-green-600" label="Average Utilization" value={`${summary.averageUtilization}%`} delay={0.3} />
       </div>
 
-      {/* Overcrowded Sections */}
       {analysis.overcrowdedSections.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white border border-gray-200 rounded-lg"
-        >
+        <div className="bg-white border border-gray-200 rounded-lg">
           <div className="px-6 py-4 border-b border-gray-200">
             <h3 className="text-lg font-medium text-gray-900 flex items-center">
               <AlertTriangle className="w-5 h-5 text-red-500 mr-2" />
@@ -218,7 +95,7 @@ export default function OptimizationDashboard({ semesterId, departmentId }) {
             </h3>
           </div>
           <div className="divide-y divide-gray-200">
-            {analysis.overcrowdedSections.map(section => (
+            {analysis.overcrowdedSections.map((section) => (
               <div key={section.id} className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -231,48 +108,62 @@ export default function OptimizationDashboard({ semesterId, departmentId }) {
                       {section.enrolled}/{section.capacity} ({section.utilization}%)
                     </div>
                     <div className="w-24 bg-gray-200 rounded-full h-2 mt-1">
-                      <div
-                        className="bg-red-500 h-2 rounded-full"
-                        style={{ width: `${Math.min(section.utilization, 100)}%` }}
-                      />
+                      <div className="bg-red-500 h-2 rounded-full" style={{ width: '100%' }} />
                     </div>
                   </div>
                 </div>
                 {section.recommendations.map((rec, index) => (
                   <div key={index} className="mt-4 p-3 bg-red-50 rounded-lg">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm text-red-800">{rec.description}</p>
-                        <p className="text-xs text-red-600">{rec.impact}</p>
-                      </div>
-                      <button
-                        onClick={() => applyRecommendation(rec, section.id)}
-                        disabled={applyingFix === section.id}
-                        className="inline-flex items-center px-3 py-1 border border-transparent text-xs font-medium rounded-md text-white bg-red-600 hover:bg-red-700 disabled:opacity-50"
-                      >
-                        {applyingFix === section.id ? (
-                          <RefreshCw className="w-3 h-3 animate-spin mr-1" />
-                        ) : (
-                          <CheckCircle className="w-3 h-3 mr-1" />
-                        )}
-                        Apply
-                      </button>
-                    </div>
+                    <p className="text-sm text-red-800">{rec.description}</p>
+                    <p className="text-xs text-red-600">{rec.impact}</p>
                   </div>
                 ))}
               </div>
             ))}
           </div>
-        </motion.div>
+        </div>
       )}
 
-      {/* Instructor Workload Issues */}
+      {analysis.underfilledSections.length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-lg">
+          <div className="px-6 py-4 border-b border-gray-200">
+            <h3 className="text-lg font-medium text-gray-900 flex items-center">
+              <BarChart3 className="w-5 h-5 text-amber-500 mr-2" />
+              Underfilled Sections
+            </h3>
+          </div>
+          <div className="divide-y divide-gray-200">
+            {analysis.underfilledSections.map((section) => (
+              <div key={section.id} className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-medium text-gray-900">{section.sectionCode}</h4>
+                    <p className="text-sm text-gray-600">{section.courseTitle}</p>
+                    <p className="text-xs text-gray-500">Instructor: {section.instructor}</p>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-medium text-amber-600">
+                      {section.enrolled}/{section.capacity} ({section.utilization}%)
+                    </div>
+                    <div className="w-24 bg-gray-200 rounded-full h-2 mt-1">
+                      <div className="bg-amber-500 h-2 rounded-full" style={{ width: `${Math.min(section.utilization, 100)}%` }} />
+                    </div>
+                  </div>
+                </div>
+                {section.recommendations.map((rec, index) => (
+                  <div key={index} className="mt-4 p-3 bg-amber-50 rounded-lg">
+                    <p className="text-sm text-amber-800">{rec.description}</p>
+                    <p className="text-xs text-amber-600">{rec.impact}</p>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {analysis.instructorWorkload.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white border border-gray-200 rounded-lg"
-        >
+        <div className="bg-white border border-gray-200 rounded-lg">
           <div className="px-6 py-4 border-b border-gray-200">
             <h3 className="text-lg font-medium text-gray-900 flex items-center">
               <Clock className="w-5 h-5 text-yellow-500 mr-2" />
@@ -280,66 +171,39 @@ export default function OptimizationDashboard({ semesterId, departmentId }) {
             </h3>
           </div>
           <div className="divide-y divide-gray-200">
-            {analysis.instructorWorkload.map(instructor => (
+            {analysis.instructorWorkload.map((instructor) => (
               <div key={instructor.instructorId} className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-medium text-gray-900">{instructor.instructorName}</h4>
-                    <p className="text-xs text-gray-500">
-                      Sections: {instructor.sections.join(', ')}
-                    </p>
+                    <p className="text-xs text-gray-500">Sections: {instructor.sections.join(', ')}</p>
                   </div>
                   <div className="text-right">
-                    <div className={`text-sm font-medium ${
-                      instructor.status === 'overloaded' ? 'text-red-600' : 'text-yellow-600'
-                    }`}>
+                    <div className="text-sm font-medium text-red-600">
                       {instructor.totalHours}/{instructor.maxHours} hours
                     </div>
                     <div className="w-24 bg-gray-200 rounded-full h-2 mt-1">
                       <div
-                        className={`h-2 rounded-full ${
-                          instructor.status === 'overloaded' ? 'bg-red-500' : 'bg-yellow-500'
-                        }`}
-                        style={{ width: `${(instructor.totalHours / instructor.maxHours) * 100}%` }}
+                        className="h-2 rounded-full bg-red-500"
+                        style={{ width: `${Math.min((instructor.totalHours / instructor.maxHours) * 100, 100)}%` }}
                       />
                     </div>
                   </div>
                 </div>
                 {instructor.recommendations.map((rec, index) => (
                   <div key={index} className="mt-4 p-3 bg-yellow-50 rounded-lg">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm text-yellow-800">{rec.description}</p>
-                        <p className="text-xs text-yellow-600">{rec.impact}</p>
-                      </div>
-                      <button
-                        onClick={() => applyRecommendation(rec, instructor.instructorId)}
-                        disabled={applyingFix === instructor.instructorId}
-                        className="inline-flex items-center px-3 py-1 border border-transparent text-xs font-medium rounded-md text-white bg-yellow-600 hover:bg-yellow-700 disabled:opacity-50"
-                      >
-                        {applyingFix === instructor.instructorId ? (
-                          <RefreshCw className="w-3 h-3 animate-spin mr-1" />
-                        ) : (
-                          <CheckCircle className="w-3 h-3 mr-1" />
-                        )}
-                        Apply
-                      </button>
-                    </div>
+                    <p className="text-sm text-yellow-800">{rec.description}</p>
+                    <p className="text-xs text-yellow-600">{rec.impact}</p>
                   </div>
                 ))}
               </div>
             ))}
           </div>
-        </motion.div>
+        </div>
       )}
 
-      {/* Schedule Conflicts */}
       {analysis.scheduleConflicts.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white border border-gray-200 rounded-lg"
-        >
+        <div className="bg-white border border-gray-200 rounded-lg">
           <div className="px-6 py-4 border-b border-gray-200">
             <h3 className="text-lg font-medium text-gray-900 flex items-center">
               <XCircle className="w-5 h-5 text-red-500 mr-2" />
@@ -355,7 +219,7 @@ export default function OptimizationDashboard({ semesterId, departmentId }) {
                       {conflict.section1} vs {conflict.section2}
                     </h4>
                     <p className="text-sm text-gray-600">
-                      Instructor: {conflict.instructor} • Time: {conflict.time}
+                      {conflict.type === 'room_conflict' ? 'Room' : `Instructor: ${conflict.instructor}`} • Time: {conflict.time}
                     </p>
                     <p className="text-xs text-red-600">{conflict.type.replace('_', ' ').toUpperCase()}</p>
                   </div>
@@ -367,7 +231,14 @@ export default function OptimizationDashboard({ semesterId, departmentId }) {
               </div>
             ))}
           </div>
-        </motion.div>
+        </div>
+      )}
+
+      {summary.issuesFound === 0 && (
+        <div className="bg-green-50 border border-green-200 rounded-lg p-8 text-center">
+          <CheckCircle className="w-10 h-10 text-green-600 mx-auto mb-3" />
+          <p className="text-green-800 font-semibold">No section issues detected for this selection.</p>
+        </div>
       )}
     </div>
   );

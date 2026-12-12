@@ -2,7 +2,6 @@ const express = require('express');
 const router = express.Router();
 const { authenticateToken } = require('../middleware/auth.middleware');
 const {
-  register,
   login,
   getMe,
   refreshToken,
@@ -11,9 +10,14 @@ const {
   changePassword,
 } = require('../controllers/auth.controller');
 
-const upload = require('../utils/upload');
-
-router.post('/register', upload.single('profileImage'), register);
+// Self-registration is disabled. Student accounts are created only when the
+// registrar accepts an admission application (POST /api/registrar/admissions/apply).
+router.post('/register', (req, res) => {
+  res.status(403).json({
+    success: false,
+    message: 'Self-registration is disabled. Submit an admission application at /apply.',
+  });
+});
 router.post('/login', login);
 router.post('/change-password', authenticateToken, changePassword);
 router.post('/refresh-token', refreshToken);

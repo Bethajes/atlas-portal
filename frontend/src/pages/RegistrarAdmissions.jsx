@@ -33,6 +33,7 @@ const RegistrarAdmissions = () => {
   const [selectedApp, setSelectedApp] = useState(null);
   const [processing, setProcessing] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [credentials, setCredentials] = useState(null);
   const [filterStatus, setFilterStatus] = useState('SUBMITTED');
 
   useEffect(() => {
@@ -63,8 +64,22 @@ const RegistrarAdmissions = () => {
 
     setProcessing(true);
     try {
-      await api.put(`/registrar/admissions/${id}/process`, { status });
-      showMessage('success', `Application ${status.toLowerCase()} successfully!`);
+      const response = await api.put(`/registrar/admissions/${id}/process`, { status });
+      const data = response.data?.data;
+
+      if (status === 'ACCEPTED') {
+        if (data?.temporaryPassword) {
+          setCredentials(data);
+          showMessage('success', 'Application accepted. Record the credentials below and give them to the student once.');
+        } else if (data?.alreadyProcessed) {
+          showMessage('success', 'This application was already accepted. No new account was created.');
+        } else {
+          showMessage('success', 'Application accepted.');
+        }
+      } else {
+        showMessage('success', `Application ${status.toLowerCase()} successfully!`);
+      }
+
       setSelectedApp(null);
       fetchApplications();
     } catch (error) {
@@ -124,6 +139,46 @@ const RegistrarAdmissions = () => {
           }`}>
             {message.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
             <span className="text-sm font-medium">{message.text}</span>
+          </div>
+        )}
+
+        {credentials && (
+          <div className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-emerald-900 font-black text-lg flex items-center gap-2">
+                  <ShieldCheck className="w-6 h-6 text-emerald-600" /> Student Account Created — Show Once
+                </h3>
+                <p className="text-emerald-700 text-sm mt-1">
+                  These credentials are shown only once. Give them to the student and ask them to change the password at first login.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCredentials(null)}
+                className="text-emerald-700 hover:text-emerald-900 text-sm font-bold"
+              >
+                Dismiss
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
+              <div className="bg-white rounded-xl border border-emerald-100 p-4">
+                <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-1">Application</p>
+                <p className="font-bold text-slate-900 break-all">{credentials.applicationNumber}</p>
+              </div>
+              <div className="bg-white rounded-xl border border-emerald-100 p-4">
+                <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-1">Student ID</p>
+                <p className="font-bold text-slate-900 break-all">{credentials.studentId}</p>
+              </div>
+              <div className="bg-white rounded-xl border border-emerald-100 p-4">
+                <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-1">Institutional Email</p>
+                <p className="font-bold text-slate-900 break-all">{credentials.institutionalEmail}</p>
+              </div>
+              <div className="bg-white rounded-xl border border-emerald-100 p-4 md:col-span-3">
+                <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-1">Temporary Password</p>
+                <p className="font-mono text-xl font-black text-emerald-700 select-all break-all">{credentials.temporaryPassword}</p>
+              </div>
+            </div>
           </div>
         )}
 

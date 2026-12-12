@@ -1,25 +1,15 @@
 const prisma = require('../services/prisma');
 const crypto = require('crypto');
-
-const getGradePoint = (score) => {
-  if (score >= 90) return { gradePoint: 4.0, letterGrade: 'A+' };
-  if (score >= 85) return { gradePoint: 4.0, letterGrade: 'A' };
-  if (score >= 80) return { gradePoint: 3.75, letterGrade: 'A-' };
-  if (score >= 75) return { gradePoint: 3.5, letterGrade: 'B+' };
-  if (score >= 70) return { gradePoint: 3.0, letterGrade: 'B' };
-  if (score >= 65) return { gradePoint: 2.75, letterGrade: 'B-' };
-  if (score >= 60) return { gradePoint: 2.5, letterGrade: 'C+' };
-  if (score >= 55) return { gradePoint: 2.0, letterGrade: 'C' };
-  if (score >= 50) return { gradePoint: 1.75, letterGrade: 'C-' };
-  if (score >= 45) return { gradePoint: 1.5, letterGrade: 'D' };
-  return { gradePoint: 0.0, letterGrade: 'F' };
-};
+const {
+  computeAcademicRecord,
+  applyFinalGrade,
+  scoreToGrade,
+} = require('../services/grading.service');
 
 const getMyGrades = async (req, res) => {
   try {
     const studentUserId = req.user.id;
 
-    // Get student first
     const student = await prisma.student.findUnique({
       where: { userId: studentUserId },
       select: { id: true, cumulativeGPA: true, totalCredits: true, status: true },
@@ -35,80 +25,38 @@ const getMyGrades = async (req, res) => {
       });
     }
 
-    // Use lowercase relations
-    const enrollments = await prisma.enrollment.findMany({
-      where: { studentId: student.id },
-      include: {
-        course: {
-          select: { code: true, title: true, credits: true },
-        },
-        academicSemester: {
-          select: { name: true, type: true, year: true },
-        },
-      },
-      orderBy: [
-        { academicSemester: { year: 'desc' } },
-        { academicSemester: { type: 'asc' } },
-      ],
-    });
+    const record = await computeAcademicRecord(student.id);
 
-    // Group by semester
-    const bySemester = {};
-    for (const e of enrollments) {
-      const key = e.academicSemester?.name || 'Unknown Semester';
-      if (!bySemester[key]) {
-        bySemester[key] = {
-          semesterName: key,
-          year: e.academicSemester?.year,
-          type: e.academicSemester?.type,
-          courses: [],
-          semesterGPA: null,
-        };
-      }
-      
-      const gradeInfo = e.grade ? getGradePoint(e.grade) : { gradePoint: null, letterGrade: null };
-      
-      bySemester[key].courses.push({
-        code: e.course.code,
-        title: e.course.title,
-        credits: e.course.credits,
-        score: e.grade,
-        letterGrade: e.letterGrade || gradeInfo.letterGrade,
-        gradePoint: gradeInfo.gradePoint,
-        status: e.status,
-      });
-    }
-
-    // Calculate semester GPA
-    for (const key of Object.keys(bySemester)) {
-      const sem = bySemester[key];
-      const graded = sem.courses.filter(
-        (c) => c.score !== null && c.status === 'COMPLETED'
-      );
-      if (graded.length > 0) {
-        const totalPoints = graded.reduce(
-          (sum, c) => sum + (c.gradePoint || 0) * c.credits, 0
-        );
-        const totalCredits = graded.reduce((sum, c) => sum + c.credits, 0);
-        sem.semesterGPA = totalCredits > 0
-          ? Math.round((totalPoints / totalCredits) * 100) / 100
-          : 0;
-        sem.semesterCredits = totalCredits;
-      }
-    }
+    const semesters = record.semesters.map((semester) => ({
+      semesterName: semester.semesterName,
+      year: semester.year,
+      type: semester.type,
+      semesterGPA: semester.semesterGPA,
+      semesterCredits: semester.semesterCredits,
+      courses: semester.courses.map((course) => ({
+        code: course.courseCode,
+        title: course.courseTitle,
+        credits: course.credits,
+        score: course.score,
+        letterGrade: course.letterGrade,
+        gradePoint: course.gradePoint,
+        status: course.status,
+      })),
+    }));
 
     return res.status(200).json({
       success: true,
-      cgpa: student.cumulativeGPA ?? 0.0,
-      totalCredits: student.totalCredits ?? 0,
+      cgpa: record.cgpa,
+      totalCredits: record.earnedCredits,
+      attemptedCredits: record.attemptedCredits,
       academicStatus: student.status ?? 'ACTIVE',
-      semesters: Object.values(bySemester),
+      semesters,
     });
   } catch (error) {
     console.error('Get grades error:', error.message);
-    return res.status(500).json({ 
-      success: false, 
-      message: 'Error: ' + error.message 
+    return res.status(500).json({
+      success: false,
+      message: 'Error: ' + error.message,
     });
   }
 };
@@ -124,64 +72,64 @@ const enterFinalGrade = async (req, res) => {
       });
     }
 
-    // Get student
+    const numericScore = Number(score);
+    if (!Number.isFinite(numericScore) || numericScore < 0 || numericScore > 100) {
+      return res.status(400).json({
+        success: false,
+        message: 'Score must be a number between 0 and 100',
+      });
+    }
+
     const student = await prisma.student.findUnique({
       where: { userId: studentUserId },
       select: { id: true },
     });
 
     if (!student) {
-      return res.status(404).json({
-        success: false,
-        message: 'Student not found',
-      });
+      return res.status(404).json({ success: false, message: 'Student not found' });
     }
 
-    const { gradePoint, letterGrade } = getGradePoint(score);
-
-    // Update enrollment
-    const enrollment = await prisma.enrollment.updateMany({
-      where: {
+    const result = await prisma.$transaction(async (tx) => {
+      const applied = await applyFinalGrade({
         studentId: student.id,
         courseId,
         semesterId,
-      },
-      data: {
-        grade: score,
-        letterGrade,
-        status: score >= 50 ? 'COMPLETED' : 'FAILED',
-        completedAt: new Date(),
-      },
-    });
-
-    if (enrollment.count === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Enrollment not found',
+        score: numericScore,
+        client: tx,
       });
-    }
 
-    // Create grade record
-    await prisma.grade.create({
-      data: {
-        id: crypto.randomUUID(),
-        studentId: studentUserId,
-        courseId,
-        semesterId,
-        score,
-        maxScore: 100,
-        gradePoint,
-        letterGrade,
-        type: 'FINAL',
-        gradedBy: req.user.id,
-        gradedAt: new Date(),
-        updatedAt: new Date(),
-      },
+      if (applied.sectionUpdates === 0 && applied.legacyUpdates === 0) {
+        return { notEnrolled: true };
+      }
+
+      await tx.grade.create({
+        data: {
+          id: crypto.randomUUID(),
+          studentId: studentUserId,
+          courseId,
+          semesterId,
+          score: numericScore,
+          maxScore: 100,
+          gradePoint: applied.gradePoint,
+          letterGrade: applied.letterGrade,
+          type: 'FINAL',
+          gradedBy: req.user.id,
+          gradedAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+
+      return applied;
     });
+
+    if (result.notEnrolled) {
+      return res.status(404).json({ success: false, message: 'Enrollment not found' });
+    }
 
     return res.status(200).json({
       success: true,
-      message: 'Grade entered successfully',
+      message: `Grade saved: ${result.letterGrade}. CGPA is now ${result.cgpa}.`,
+      data: result,
     });
   } catch (error) {
     console.error('Enter grade error:', error.message);
@@ -210,7 +158,7 @@ const getCourseGrades = async (req, res) => {
       name: e.student?.user?.name,
       email: e.student?.user?.institutionalEmail,
       score: e.grade,
-      letterGrade: e.letterGrade,
+      letterGrade: e.letterGrade || scoreToGrade(e.grade)?.letterGrade || null,
       status: e.status,
     }));
 
