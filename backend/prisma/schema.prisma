@@ -467,6 +467,7 @@ model Notification {
   title     String
   message   String
   type      String   @default("INFO")
+  link      String?
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
   User      User     @relation(fields: [userId], references: [id])

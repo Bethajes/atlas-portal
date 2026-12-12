@@ -676,6 +676,7 @@ const assignGrade = async (req, res) => {
         result.passed ? 'Grade Posted' : 'Grade Posted — Review Required',
         `Your final grade for ${section.course?.code || 'a course'} is ${result.letterGrade || result.score}. Your CGPA is now ${Number(result.cgpa || 0).toFixed(2)}.`,
         result.passed ? 'SUCCESS' : 'WARNING',
+        { link: '/dashboard' },
       );
     }
 

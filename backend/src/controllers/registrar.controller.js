@@ -224,6 +224,7 @@ const generateInvoice = async (req, res) => {
       'Invoice Generated',
       `Invoice ${invoice.invoiceNumber} for ETB ${invoice.totalAmount} has been issued. Due date: ${new Date(invoice.dueDate).toISOString().slice(0, 10)}.`,
       'INFO',
+      { link: '/payment' },
     );
 
     res.status(201).json({
@@ -314,6 +315,7 @@ const recordPayment = async (req, res) => {
       'Payment Recorded',
       `Your payment of ETB ${amount} was recorded (receipt ${receiptNumber}) for invoice ${invoice.invoiceNumber}.`,
       'SUCCESS',
+      { link: '/payment' },
     );
 
     res.status(201).json({
@@ -384,6 +386,7 @@ const verifyPaymentProof = async (req, res) => {
         ? `Your payment of ETB ${payment.amount} for invoice ${payment.invoice.invoiceNumber} has been verified. Thank you.`
         : `Your payment proof for invoice ${payment.invoice.invoiceNumber} was rejected.${notes ? ` Reason: ${notes}` : ''} Please contact the registrar's office.`,
       status === 'APPROVED' ? 'SUCCESS' : 'WARNING',
+      { link: '/payment' },
     );
 
     res.status(200).json({
@@ -639,7 +642,8 @@ const submitApplication = async (req, res) => {
           u.id,
           'New Admission Application',
           `${firstName} ${lastName} applied for ${application.program.name} (${application.applicationNumber}).`,
-          'INFO'
+          'INFO',
+          { link: '/registrar/admissions' },
         )
       )
     );
@@ -922,7 +926,8 @@ const processApplication = async (req, res) => {
       outcome.user.id,
       'Welcome to New Generation University College',
       `Your admission has been approved. Your student ID is ${outcome.student.studentId}. Please sign in and change your temporary password on first login.`,
-      'SUCCESS'
+      'SUCCESS',
+      { link: '/dashboard' },
     );
 
     res.status(200).json({

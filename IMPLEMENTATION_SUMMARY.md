@@ -20,7 +20,9 @@ toggles, best-effort email copies when SMTP is configured, applicant decision
 emails, and payment-event notifications (invoice generated, payment
 recorded/verified/rejected, proof submitted). Academic events notified include
 probation placement, promotion, graduation, registration decisions, and posted
-final grades.
+final grades. Notifications also carry validated internal deep links, and
+students have a full notification center at `/student/notifications` linked
+from the sidebar and dropdown.
 
 ---
 
@@ -60,7 +62,7 @@ For full details and test credentials, see `SYSTEM_STATUS.md`.
   transactional promotion/graduation, audit logging, probation handling.
 - Section optimization: real `/api/sections/optimization` analysis; demo mocks
   and fake apply actions removed.
-- Tests: 79 backend `node:test` tests; frontend remains 82/82; production build
+- Tests: 80 backend `node:test` tests; frontend remains 82/82; production build
   passes.
 
 **Phase 0 migrations**
@@ -416,7 +418,7 @@ backend/prisma/migrations/
 ## ✅ TESTING CHECKLIST
 
 Automated (Phase 0):
-- ✅ Backend `npm test` — 79 node:test tests pass
+- ✅ Backend `npm test` — 80 node:test tests pass
 - ✅ Frontend `npm test` — 82 tests in 19 files pass
 - ✅ Frontend `npm run build` passes
 - ✅ Backend syntax checks pass

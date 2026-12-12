@@ -24,6 +24,7 @@ import ChapaPaymentPage from './pages/ChapaPaymentPage';
 import ArifPaymentPage from './pages/ArifPaymentPage';
 import StudentProfile from './pages/StudentProfile';
 import StudentTranscript from './pages/StudentTranscript';
+import StudentNotifications from './pages/StudentNotifications';
 
 
 // Auto-redirect to the right portal based on role
@@ -108,6 +109,11 @@ export default function App() {
           <Route path="/student/transcript" element={
             <ProtectedRoute allowedRoles={['STUDENT']}>
               <StudentTranscript />
+            </ProtectedRoute>
+          } />
+          <Route path="/student/notifications" element={
+            <ProtectedRoute allowedRoles={['STUDENT']}>
+              <StudentNotifications />
             </ProtectedRoute>
           } />
 

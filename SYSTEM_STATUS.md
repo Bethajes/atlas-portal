@@ -11,7 +11,7 @@
 
 | Check | Result |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | 79 passing |
+| Backend unit tests (`cd backend && npm test`) | 80 passing |
 | Frontend tests (`cd frontend && npm test`) | 82 passing / 19 files |
 | Frontend production build (`npm run build`) | Passing |
 | Backend syntax check (all `src/**/*.js`) | Passing |
@@ -108,7 +108,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Recommendations are read-only; there are no fake "Apply" actions.
 
 ### 7. Tests and Documentation
-- Backend: 79 `node:test` tests covering admissions helpers, registration
+- Backend: 80 `node:test` tests covering admissions helpers, registration
   validation, approval idempotency, prerequisites, grading boundaries,
   registration windows, promotion, probation, graduation, documents,
   notification ownership/validation, and registrar permissions.
@@ -166,6 +166,13 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
   decisions (rejected/waitlisted/documents pending/under review) are emailed.
 - Payment events notify students/reviewers: invoice generated, payment
   recorded/verified/rejected, and payment proof submitted.
+- Notifications carry optional internal deep links (`Notification.link`,
+  migration `20261212141000_add_notification_link`; only absolute internal
+  paths are accepted) — e.g. grades/probation → dashboard, registration
+  decisions → registration, payments → payments, graduation → transcript.
+- Students have a full notification center at `/student/notifications`
+  (all/unread filters, mark read/all, link navigation), linked from the
+  portal sidebar and dropdown (“View all notifications”).
 
 ---
 
@@ -280,6 +287,7 @@ on the canonical domain, e.g. `first.father@ngu.edu.et`.
 - Migration `20261212091634_add_registration_section`
 - Migration `20261212132000_add_registrar_roles` (`User.registrarRole`)
 - Migration `20261212134000_add_notification_preferences` (`NotificationPreference`)
+- Migration `20261212141000_add_notification_link` (`Notification.link`)
 
 No historical records were deleted or rewritten by these migrations.
 
@@ -290,7 +298,7 @@ No historical records were deleted or rewritten by these migrations.
 ```bash
 cd backend
 npm run dev        # API on http://localhost:5000
-npm test           # 79 node:test tests
+npm test           # 80 node:test tests
 npm run seed       # demo data + default policy settings
 
 cd ../frontend

@@ -439,7 +439,8 @@ async function submitRegistration(studentId, selections) {
         reviewer.id,
         'Registration Submitted',
         `${validation.student.studentId} submitted ${validation.totalCredits} credits for ${semester.name}.`,
-        'INFO'
+        'INFO',
+        { link: '/registrar/approvals' },
       )
     )
   );
@@ -675,7 +676,8 @@ async function approveRegistration(registrationId, registrarId, options = {}) {
       outcome.registration.student.user.id,
       'Registration Approved',
       `Your registration for ${outcome.registration.academicSemester.name} has been approved. ${outcome.courseCount} courses (${outcome.totalCredits} credits) were enrolled.`,
-      'SUCCESS'
+      'SUCCESS',
+      { link: '/registration' },
     );
     await logAction(registrarId, 'APPROVE_REGISTRATION', 'SemesterRegistration', {
       registrationId,
@@ -712,7 +714,8 @@ async function rejectRegistration(registrationId, rejectionReason, registrarId) 
     registration.student.user.id,
     'Registration Rejected',
     `Your registration for ${registration.academicSemester.name} was rejected. Reason: ${rejectionReason || 'Not specified'}`,
-    'ERROR'
+    'ERROR',
+    { link: '/registration' },
   );
 
   await logAction(registrarId, 'REJECT_REGISTRATION', 'SemesterRegistration', {

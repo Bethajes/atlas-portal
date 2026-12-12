@@ -137,6 +137,7 @@ const enterFinalGrade = async (req, res) => {
       result.passed ? 'Grade Posted' : 'Grade Posted — Review Required',
       `Your final grade for ${result.courseCode || 'a course'} is ${result.letterGrade} (${result.score}). Your CGPA is now ${Number(result.cgpa || 0).toFixed(2)}.`,
       result.passed ? 'SUCCESS' : 'WARNING',
+      { link: '/dashboard' },
     );
 
     return res.status(200).json({

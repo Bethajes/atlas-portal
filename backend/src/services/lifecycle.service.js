@@ -143,7 +143,8 @@ async function graduateStudent(studentId, performedBy) {
     student.user.id,
     'Congratulations — You Have Graduated!',
     `You have successfully completed all requirements for your degree. Your CGPA is ${check.cgpa.toFixed(2)}.`,
-    'SUCCESS'
+    'SUCCESS',
+    { link: '/student/transcript' },
   );
 
   return { student, ...check };
@@ -211,6 +212,7 @@ async function progressStudent(studentId, performedBy) {
       'Academic Probation',
       `${reason}. Completed credits: ${completedCredits}/${minCredits}; CGPA: ${cgpa.toFixed(2)}. Please contact the registrar's office about your academic standing.`,
       'WARNING',
+      { link: '/dashboard' },
     );
   };
 
@@ -281,7 +283,8 @@ async function progressStudent(studentId, performedBy) {
     updated.user.id,
     `Academic Promotion — ${newLevel}`,
     `Congratulations! You have been promoted to Year ${newYear} (${newLevel}). Your CGPA is ${cgpa.toFixed(2)}.`,
-    'SUCCESS'
+    'SUCCESS',
+    { link: '/dashboard' },
   );
 
   return {

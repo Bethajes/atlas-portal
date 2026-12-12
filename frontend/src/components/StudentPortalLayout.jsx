@@ -24,6 +24,7 @@ const navItems = [
   { id: 'registration', label: 'Registration', icon: FileText, path: '/student-registration' },
   { id: 'payments', label: 'Payments', icon: CreditCard, path: '/payment' },
   { id: 'courses', label: 'Courses', icon: BookOpen, path: '/registration' },
+  { id: 'notifications', label: 'Notifications', icon: Bell, path: '/student/notifications' },
   { id: 'profile', label: 'Profile', icon: User, path: '/student/profile' },
 ];
 
@@ -297,7 +298,13 @@ export default function StudentPortalLayout({ children, eyebrow, title, subtitle
                             <button
                               key={n.id}
                               type="button"
-                              onClick={() => markRead(n.id)}
+                              onClick={() => {
+                                markRead(n.id);
+                                if (n.link && n.link.startsWith('/')) {
+                                  setNotifOpen(false);
+                                  navigate(n.link);
+                                }
+                              }}
                               className={`w-full text-left px-4 py-3 transition ${
                                 n.isRead
                                   ? 'hover:bg-slate-50 dark:hover:bg-slate-700/40'
@@ -325,11 +332,11 @@ export default function StudentPortalLayout({ children, eyebrow, title, subtitle
                         type="button"
                         onClick={() => {
                           setNotifOpen(false);
-                          navigate('/student/profile');
+                          navigate('/student/notifications');
                         }}
                         className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition"
                       >
-                        Account
+                        View all notifications
                       </button>
                       <button
                         type="button"

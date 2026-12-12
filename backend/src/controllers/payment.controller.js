@@ -480,6 +480,7 @@ const uploadProof = async (req, res) => {
       'Payment Proof Submitted',
       `${student.studentId} submitted payment proof for invoice ${invoice.invoiceNumber} (ETB ${invoice.dueAmount}). Please verify it in Registrar Payments.`,
       'INFO',
+      { link: '/registrar/payments' },
     );
 
     return res.status(201).json({
@@ -595,6 +596,7 @@ const approvePayment = async (req, res) => {
       'Payment Verified',
       `Your payment of ETB ${payment.amount} for invoice ${payment.invoice.invoiceNumber} has been verified. Thank you.`,
       'SUCCESS',
+      { link: '/payment' },
     );
 
     return res.status(200).json({ success: true, message: 'Payment approved successfully' });
@@ -623,6 +625,7 @@ const rejectPayment = async (req, res) => {
       'Payment Rejected',
       `Your payment proof for invoice ${payment.invoice.invoiceNumber} was rejected.${reason ? ` Reason: ${reason}` : ''} Please contact the registrar's office.`,
       'WARNING',
+      { link: '/payment' },
     );
 
     return res.status(200).json({ success: true, message: 'Payment rejected' });
@@ -709,6 +712,7 @@ const generateInvoices = async (req, res) => {
           'Invoice Generated',
           `Invoice ${invoiceNumber} for ETB ${feeStructure.totalFee} has been issued. Due date: ${dueDate.toISOString().slice(0, 10)}.`,
           'INFO',
+          { link: '/payment' },
         );
 
         created++;

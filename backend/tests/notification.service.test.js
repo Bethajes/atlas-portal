@@ -18,7 +18,10 @@ const {
   sendUserNotification,
 } = require('../src/controllers/user.controller');
 const emailService = require('../src/services/email.service');
-const { updateNotificationPreferences } = require('../src/services/notification.service');
+const {
+  updateNotificationPreferences,
+  normalizeNotificationLink,
+} = require('../src/services/notification.service');
 
 function patch(t, object, method, implementation) {
   const original = object[method];
@@ -58,6 +61,7 @@ test('sendNotification trims text and normalizes the type', async (t) => {
     title: 'Grade Posted',
     message: 'CS101: A',
     type: 'SUCCESS',
+    link: null,
   });
 });
 
@@ -199,6 +203,30 @@ test('email copies respect preferences and are best-effort', async (t) => {
   assert.equal(emailCalls.length, 1);
   assert.equal(emailCalls[0][0], 'abebe.kebede@ngu.edu.et');
   assert.equal(emailCalls[0][1], 'Grade Posted');
+});
+
+test('notification links are restricted to internal paths and stored on create', async (t) => {
+  assert.equal(normalizeNotificationLink('/dashboard'), '/dashboard');
+  assert.equal(normalizeNotificationLink('https://evil.example/phish'), null);
+  assert.equal(normalizeNotificationLink('//evil.example'), null);
+  assert.equal(normalizeNotificationLink('dashboard'), null);
+  assert.equal(normalizeNotificationLink(''), null);
+
+  patch(t, prisma.notificationPreference, 'findUnique', async () => ({
+    inAppEnabled: true,
+    emailEnabled: false,
+  }));
+  let created = null;
+  patch(t, prisma.notification, 'create', async ({ data }) => {
+    created = data;
+    return { id: 'notif-1', ...data };
+  });
+
+  await sendNotification('user-1', 'Grade Posted', 'CS101: A', 'SUCCESS', { link: '/dashboard' });
+  assert.equal(created.link, '/dashboard');
+
+  await sendNotification('user-1', 'Grade Posted', 'CS101: A', 'SUCCESS', { link: 'https://evil.example' });
+  assert.equal(created.link, null);
 });
 
 test('updateNotificationPreferences upserts only boolean fields', async (t) => {

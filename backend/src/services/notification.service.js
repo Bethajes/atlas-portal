@@ -39,6 +39,14 @@ function normalizeNotificationType(type = 'INFO') {
   return NOTIFICATION_TYPES.includes(normalized) ? normalized : 'INFO';
 }
 
+function normalizeNotificationLink(link) {
+  const value = String(link ?? '').trim();
+  if (!value || value.length > 300) return null;
+  // Only internal absolute paths are allowed (no external/open redirects).
+  if (!value.startsWith('/') || value.startsWith('//')) return null;
+  return value;
+}
+
 function normalizeText(value, maxLength) {
   const text = String(value ?? '').trim();
   return text.slice(0, maxLength);
@@ -68,6 +76,7 @@ const sendNotification = async (userId, title, message, type = 'INFO', options =
           title: cleanTitle,
           message: cleanMessage,
           type: cleanType,
+          link: normalizeNotificationLink(options.link),
         },
       });
     } catch (error) {
@@ -110,10 +119,10 @@ async function sendEmailNotification(to, title, message) {
 /**
  * Send the same notification to multiple users, de-duplicated.
  */
-const sendNotifications = async (userIds = [], title, message, type = 'INFO') => {
+const sendNotifications = async (userIds = [], title, message, type = 'INFO', options = {}) => {
   const uniqueUserIds = [...new Set((userIds || []).filter(Boolean))];
   const results = await Promise.allSettled(
-    uniqueUserIds.map((userId) => sendNotification(userId, title, message, type)),
+    uniqueUserIds.map((userId) => sendNotification(userId, title, message, type, options)),
   );
   return results.filter((result) => result.status === 'fulfilled' && result.value).length;
 };
@@ -164,6 +173,7 @@ module.exports = {
   NOTIFICATION_TYPES,
   DEFAULT_NOTIFICATION_PREFERENCES,
   normalizeNotificationType,
+  normalizeNotificationLink,
   getNotificationPreferences,
   updateNotificationPreferences,
   sendNotification,
