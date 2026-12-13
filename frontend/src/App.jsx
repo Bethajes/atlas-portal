@@ -31,6 +31,12 @@ import StudentNotifications from './pages/StudentNotifications';
 import StudentWarnings from './pages/StudentWarnings';
 import StudentExitExam from './pages/StudentExitExam';
 import StudentDeficiencies from './pages/StudentDeficiencies';
+import StudentTransfers from './pages/StudentTransfers';
+import StudentWithdrawals from './pages/StudentWithdrawals';
+import StudentReadmission from './pages/StudentReadmission';
+import RegistrarTransfers from './pages/RegistrarTransfers';
+import RegistrarWithdrawals from './pages/RegistrarWithdrawals';
+import RegistrarReadmissions from './pages/RegistrarReadmissions';
 
 
 // Auto-redirect to the right portal based on role
@@ -138,6 +144,21 @@ export default function App() {
               <StudentDeficiencies />
             </ProtectedRoute>
           } />
+          <Route path="/student/transfers" element={
+            <ProtectedRoute allowedRoles={['STUDENT']}>
+              <StudentTransfers />
+            </ProtectedRoute>
+          } />
+          <Route path="/student/withdrawals" element={
+            <ProtectedRoute allowedRoles={['STUDENT']}>
+              <StudentWithdrawals />
+            </ProtectedRoute>
+          } />
+          <Route path="/student/readmission" element={
+            <ProtectedRoute allowedRoles={['STUDENT']}>
+              <StudentReadmission />
+            </ProtectedRoute>
+          } />
 
           {/* Instructor portal */}
           <Route path="/instructor" element={
@@ -207,6 +228,21 @@ export default function App() {
           <Route path="/registrar/setup" element={
             <ProtectedRoute allowedRoles={['REGISTRAR']}>
               <AcademicSetup />
+            </ProtectedRoute>
+          } />
+          <Route path="/registrar/transfers" element={
+            <ProtectedRoute allowedRoles={['REGISTRAR', 'ADMIN']}>
+              <RegistrarTransfers />
+            </ProtectedRoute>
+          } />
+          <Route path="/registrar/withdrawals" element={
+            <ProtectedRoute allowedRoles={['REGISTRAR', 'ADMIN']}>
+              <RegistrarWithdrawals />
+            </ProtectedRoute>
+          } />
+          <Route path="/registrar/readmissions" element={
+            <ProtectedRoute allowedRoles={['REGISTRAR', 'ADMIN']}>
+              <RegistrarReadmissions />
             </ProtectedRoute>
           } />
 

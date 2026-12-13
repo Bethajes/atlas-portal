@@ -36,9 +36,15 @@ const createDepartment = async (req, res) => {
     const code = String(req.body.code || '').trim().toUpperCase();
     const description = req.body.description?.trim() || null;
     const foundedYear = req.body.foundedYear ? Number(req.body.foundedYear) : null;
+    const capacity = req.body.capacity === undefined || req.body.capacity === null || req.body.capacity === ''
+      ? null
+      : Number(req.body.capacity);
 
     if (!name) {
       return res.status(400).json({ success: false, message: 'Department name is required' });
+    }
+    if (capacity !== null && (!Number.isInteger(capacity) || capacity < 0)) {
+      return res.status(400).json({ success: false, message: 'Department capacity must be a non-negative integer' });
     }
 
     const existingByName = await prisma.department.findFirst({
@@ -61,6 +67,7 @@ const createDepartment = async (req, res) => {
         code: finalCode,
         description,
         foundedYear,
+        capacity,
         updatedAt: new Date(),
       },
     });
@@ -125,6 +132,13 @@ const updateDepartment = async (req, res) => {
     const code = req.body.code ? String(req.body.code).trim().toUpperCase() : undefined;
     const description = typeof req.body.description === 'string' ? req.body.description.trim() : undefined;
     const foundedYear = req.body.foundedYear ? Number(req.body.foundedYear) : undefined;
+    const capacity = req.body.capacity === undefined
+      ? undefined
+      : (req.body.capacity === null || req.body.capacity === '' ? null : Number(req.body.capacity));
+
+    if (capacity !== undefined && capacity !== null && (!Number.isInteger(capacity) || capacity < 0)) {
+      return res.status(400).json({ success: false, message: 'Department capacity must be a non-negative integer' });
+    }
 
     if (name) {
       const duplicate = await prisma.department.findFirst({
@@ -155,6 +169,7 @@ const updateDepartment = async (req, res) => {
         ...(code !== undefined && { code }),
         ...(description !== undefined && { description }),
         ...(foundedYear !== undefined && { foundedYear }),
+        ...(capacity !== undefined && { capacity }),
         updatedAt: new Date(),
       },
     });

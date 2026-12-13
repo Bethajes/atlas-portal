@@ -25,8 +25,14 @@ const uniqueProgramCode = async (tx, departmentCode, programName) => {
 // ========== DEPARTMENTS ==========
 const createDepartment = async (req, res) => {
   try {
-    const { name, code, description, foundedYear, headId, programs } = req.body;
+    const { name, code, description, foundedYear, headId, programs, capacity } = req.body;
     const departmentCode = String(code || '').toUpperCase();
+    const normalizedCapacity = capacity === undefined || capacity === null || capacity === ''
+      ? null
+      : Number(capacity);
+    if (normalizedCapacity !== null && (!Number.isInteger(normalizedCapacity) || normalizedCapacity < 0)) {
+      return res.status(400).json({ success: false, message: 'Department capacity must be a non-negative integer' });
+    }
 
     if (!Array.isArray(programs) || programs.length === 0) {
       return res.status(400).json({
@@ -70,6 +76,7 @@ const createDepartment = async (req, res) => {
           description,
           foundedYear,
           headId,
+          capacity: normalizedCapacity,
           updatedAt: new Date(),
         },
       });

@@ -4,7 +4,7 @@ const fs = require('fs');
 
 // Create uploads directories if they don't exist
 const UPLOADS_ROOT = path.join(__dirname, '..', '..', 'uploads');
-const uploadDirs = ['receipts', 'admissions', 'profiles', 'students'].map(d => path.join(UPLOADS_ROOT, d));
+const uploadDirs = ['receipts', 'admissions', 'profiles', 'students', 'withdrawals'].map(d => path.join(UPLOADS_ROOT, d));
 uploadDirs.forEach(dir => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -27,6 +27,7 @@ const storage = multer.diskStorage({
     else if (file.fieldname === 'receipt') dest = path.join(dest, 'receipts');
     else if (file.fieldname === 'photo') dest = path.join(dest, 'students');
     else if (['transcript', 'idDocument'].includes(file.fieldname)) dest = path.join(dest, 'admissions');
+    else if (['document', 'withdrawalDocument'].includes(file.fieldname)) dest = path.join(dest, 'withdrawals');
     else dest = path.join(dest, 'profiles');
     cb(null, dest);
   },
@@ -54,7 +55,7 @@ const fileFilter = (req, file, cb) => {
     return cb(null, true);
   }
 
-  if (['transcript', 'idDocument', 'receipt'].includes(file.fieldname)) {
+  if (['transcript', 'idDocument', 'receipt', 'document', 'withdrawalDocument'].includes(file.fieldname)) {
     if (!isImage && !isPdf) return cb(new Error('Only JPG, PNG, and PDF are allowed'));
     return cb(null, true);
   }

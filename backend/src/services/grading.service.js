@@ -118,16 +118,50 @@ async function collectGradeEntries(studentId, client = prisma) {
 /**
  * Compute CGPA, earned credits, and semester groupings without writing.
  */
+async function collectTransferCreditEntries(studentId, client = prisma) {
+  if (typeof client.courseEquivalency?.findMany !== 'function') return [];
+  const rows = await client.courseEquivalency.findMany({
+    where: {
+      status: 'APPROVED',
+      transferRequest: { studentId, status: 'COMPLETED' },
+    },
+    include: {
+      targetCourse: { select: { id: true, code: true, title: true, credits: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  });
+
+  return rows
+    .filter((row) => row.targetCourse)
+    .map((row) => ({
+      id: row.id,
+      courseId: row.targetCourse.id,
+      courseCode: row.targetCourse.code,
+      courseTitle: row.targetCourse.title,
+      credits: Number(row.creditsAwarded ?? row.targetCourse.credits) || 0,
+      semesterId: null,
+      semesterName: 'Approved transfer credit',
+      semesterYear: null,
+      semesterType: null,
+      score: null,
+      letterGrade: null,
+      status: 'COMPLETED',
+      transferred: true,
+    }));
+}
+
 async function computeAcademicRecord(studentId, client = prisma) {
-  const [entries, minPassPoints, minPassScore] = await Promise.all([
+  const [entries, transferCredits, minPassPoints, minPassScore] = await Promise.all([
     collectGradeEntries(studentId, client),
-    getNumberSetting('academic.passingGradePoints'),
-    getNumberSetting('academic.passingScore'),
+    collectTransferCreditEntries(studentId, client),
+    getNumberSetting('academic.passingGradePoints', client),
+    getNumberSetting('academic.passingScore', client),
   ]);
 
   let totalPoints = 0;
   let attemptedCredits = 0;
   let earnedCredits = 0;
+  const passedCourseIds = new Set();
 
   for (const entry of entries) {
     const points = letterToPoints(entry.letterGrade);
@@ -145,7 +179,22 @@ async function computeAcademicRecord(studentId, client = prisma) {
     }
     if (passed && entry.credits > 0) {
       earnedCredits += entry.credits;
+      if (entry.courseId) passedCourseIds.add(entry.courseId);
     }
+  }
+
+  // Approved transfer credits count toward earned credits only. They do not
+  // affect GPA because no local grade/points are recorded for them. Avoid
+  // double-counting when the destination course was already passed locally.
+  for (const transfer of transferCredits) {
+    transfer.gradePoint = null;
+    transfer.passed = true;
+    if (!transfer.courseId || passedCourseIds.has(transfer.courseId)) continue;
+    if (transfer.credits > 0) {
+      earnedCredits += transfer.credits;
+      passedCourseIds.add(transfer.courseId);
+    }
+    entries.push(transfer);
   }
 
   const cgpa = attemptedCredits > 0

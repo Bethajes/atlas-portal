@@ -32,9 +32,21 @@ const REGISTRAR_PERMISSIONS = [
   'students.graduate',
   'finance.view',
   'finance.manage',
+  'finance.clearance',
   'semesters.manage',
   'documents.download',
   'notifications.send',
+  'transfers.view',
+  'transfers.review',
+  'transfers.evaluate',
+  'transfers.approve',
+  'transfers.finalize',
+  'withdrawals.view',
+  'withdrawals.review',
+  'withdrawals.approve',
+  'readmissions.view',
+  'readmissions.review',
+  'readmissions.approve',
 ];
 
 const DEFAULT_REGISTRAR_PERMISSION_MATRIX = {
@@ -47,6 +59,11 @@ const DEFAULT_REGISTRAR_PERMISSION_MATRIX = {
     'students.view',
     'documents.download',
     'notifications.send',
+    'transfers.view',
+    'transfers.review',
+    'transfers.evaluate',
+    'readmissions.view',
+    'readmissions.review',
   ],
   REGISTRATION_OFFICER: [
     'dashboard.view',
@@ -58,19 +75,34 @@ const DEFAULT_REGISTRAR_PERMISSION_MATRIX = {
     'semesters.manage',
     'documents.download',
     'notifications.send',
+    'transfers.view',
+    'transfers.review',
+    'transfers.evaluate',
+    'withdrawals.view',
+    'withdrawals.review',
+    'readmissions.view',
+    'readmissions.review',
   ],
   FINANCE_OFFICER: [
     'dashboard.view',
     'students.view',
     'finance.view',
     'finance.manage',
+    'finance.clearance',
     'documents.download',
+    'withdrawals.view',
+    'readmissions.view',
   ],
   RECORDS_OFFICER: [
     'dashboard.view',
     'students.view',
     'students.graduate',
     'documents.download',
+    'transfers.view',
+    'transfers.evaluate',
+    'withdrawals.view',
+    'readmissions.view',
+    'readmissions.review',
   ],
 };
 
@@ -98,6 +130,26 @@ const DEFAULT_SETTINGS = {
   'registration.allowLateRegistrationRequests': {
     value: true,
     description: 'Allow students to submit late registration requests after the normal window closes.',
+  },
+  'transfer.requireReceivingDepartmentApproval': {
+    value: true,
+    description: 'Require the receiving department to evaluate eligibility before a transfer decision.',
+  },
+  'transfer.requireCourseEquivalencyReview': {
+    value: true,
+    description: 'Require a course-equivalency review stage before a transfer is approved.',
+  },
+  'transfer.requireFinancialClearance': {
+    value: false,
+    description: 'Require finance clearance before a department transfer is finalized.',
+  },
+  'withdrawal.requireFinancialClearance': {
+    value: true,
+    description: 'Require finance clearance before a withdrawal is approved.',
+  },
+  'readmission.requireFinancialClearance': {
+    value: true,
+    description: 'Require finance clearance before readmission is approved.',
   },
   'academic.progressionMinCredits': {
     value: { 1: 24, 2: 56, 3: 88 },
@@ -167,10 +219,10 @@ function defaultEntry(key) {
  * the documented default. Never throws: a missing table or database error
  * degrades to the default so policy reads cannot take the API down.
  */
-async function getSetting(key) {
+async function getSetting(key, client = prisma) {
   const fallback = defaultEntry(key);
   try {
-    const row = await prisma.systemSetting.findUnique({ where: { key } });
+    const row = await client.systemSetting.findUnique({ where: { key } });
     if (row) return clone(row.value);
   } catch (error) {
     // Settings must never break business flows; fall through to the default.
@@ -178,24 +230,24 @@ async function getSetting(key) {
   return fallback ? clone(fallback.value) : null;
 }
 
-async function getNumberSetting(key) {
-  const value = await getSetting(key);
+async function getNumberSetting(key, client = prisma) {
+  const value = await getSetting(key, client);
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
 }
 
-async function getBooleanSetting(key) {
-  return Boolean(await getSetting(key));
+async function getBooleanSetting(key, client = prisma) {
+  return Boolean(await getSetting(key, client));
 }
 
 /**
  * Read several settings at once with a single query.
  */
-async function getSettings(keys) {
+async function getSettings(keys, client = prisma) {
   const result = {};
   let rows = [];
   try {
-    rows = await prisma.systemSetting.findMany({ where: { key: { in: keys } } });
+    rows = await client.systemSetting.findMany({ where: { key: { in: keys } } });
   } catch (error) {
     rows = [];
   }
@@ -245,7 +297,13 @@ function normalizeRegistrarPermissionMatrix(value) {
   for (const role of REGISTRAR_ROLES) {
     const configured = value?.[role];
     if (Array.isArray(configured)) {
-      matrix[role] = [...new Set(configured.filter((permission) => REGISTRAR_PERMISSIONS.includes(permission)))];
+      const normalized = [...new Set(configured.filter((permission) => REGISTRAR_PERMISSIONS.includes(permission)))];
+      // Senior registrar is the default super-role for registrar workflows.
+      // Always include all known permissions so new workflow permissions are
+      // available on existing installations without a manual matrix migration.
+      matrix[role] = role === 'SENIOR_REGISTRAR'
+        ? [...new Set([...normalized, ...REGISTRAR_PERMISSIONS])]
+        : normalized;
     } else {
       matrix[role] = [...DEFAULT_REGISTRAR_PERMISSION_MATRIX[role]];
     }

@@ -122,6 +122,8 @@ model Course {
   registrationCourse                                             RegistrationCourse[]
   sections                                                       Section[]
   courseChangeRequests                                           CourseChangeRequest[]
+  equivalenciesAsSource                                         CourseEquivalency[]   @relation("EquivalencySourceCourse")
+  equivalenciesAsTarget                                         CourseEquivalency[]   @relation("EquivalencyTargetCourse")
 }
 
 model CoursePrerequisites {
@@ -141,6 +143,7 @@ model Department {
   description String?
   headId      String?      @unique
   foundedYear Int?
+  capacity    Int?         // Nullable: null means no configured transfer capacity limit.
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   isDeleted   Boolean      @default(false)
@@ -150,6 +153,12 @@ model Department {
   programs    Program[]
   students    Student[]
   sections    Section[]    // NEW: Sections offered by this department
+  transfersFrom           DepartmentTransferRequest[] @relation("TransferFromDepartment")
+  transfersTo             DepartmentTransferRequest[] @relation("TransferToDepartment")
+  transferHistoryFrom     TransferHistory[]           @relation("TransferHistoryFromDepartment")
+  transferHistoryTo       TransferHistory[]           @relation("TransferHistoryToDepartment")
+  withdrawalRequests      WithdrawalRequest[]
+  readmissionRequests     ReadmissionRequest[]
 }
 
 model Enrollment {
@@ -328,6 +337,12 @@ model Program {
   department           Department?            @relation(fields: [departmentId], references: [id])
   programCourse        ProgramCourse[]
   student              Student[]
+  transfersFrom        DepartmentTransferRequest[] @relation("TransferFromProgram")
+  transfersTo          DepartmentTransferRequest[] @relation("TransferToProgram")
+  transferHistoryFrom  TransferHistory[]           @relation("TransferHistoryFromProgram")
+  transferHistoryTo    TransferHistory[]           @relation("TransferHistoryToProgram")
+  withdrawalRequests   WithdrawalRequest[]
+  readmissionRequests  ReadmissionRequest[]
 }
 
 model ProgramCourse {
@@ -407,6 +422,8 @@ model Student {
   academicLevel        AcademicLevel          @default(FRESHMAN)
   studyMode            StudyMode              @default(REGULAR)
   graduatedAt          DateTime?
+  withdrawnAt          DateTime?
+  readmittedAt         DateTime?
   enrollment           Enrollment[]
   invoice              Invoice[]
   payment              Payment[]
@@ -417,6 +434,10 @@ model Student {
   exitExamRecords      ExitExamRecord[]
   lateRegistrationRequests LateRegistrationRequest[]
   courseChangeRequests CourseChangeRequest[]
+  departmentTransferRequests DepartmentTransferRequest[]
+  transferHistories    TransferHistory[]
+  withdrawalRequests   WithdrawalRequest[]
+  readmissionRequests  ReadmissionRequest[]
   admissionApplication AdmissionApplication?  @relation(fields: [admissionId], references: [id])
   academicSemester     AcademicSemester?      @relation(fields: [currentSemesterId], references: [id])
   department           Department             @relation(fields: [departmentId], references: [id])
@@ -471,6 +492,18 @@ model User {
   integrationLogsTriggered IntegrationLog[] @relation("IntegrationTriggeredBy")
   reviewedLateRegistrations LateRegistrationRequest[] @relation("LateRegistrationReviewedBy")
   reviewedCourseChanges CourseChangeRequest[] @relation("CourseChangeReviewedBy")
+  transferApprovals     TransferApproval[]   @relation("TransferApprovalReviewedBy")
+  transferFinalDecisions DepartmentTransferRequest[] @relation("TransferFinalDecisionBy")
+  transferFinalizations DepartmentTransferRequest[] @relation("TransferFinalizedBy")
+  equivalencyReviews    CourseEquivalency[]  @relation("CourseEquivalencyReviewedBy")
+  transferHistoryFinalizations TransferHistory[] @relation("TransferHistoryFinalizedBy")
+  withdrawalDepartmentReviews WithdrawalRequest[] @relation("WithdrawalDepartmentReviewedBy")
+  withdrawalClearanceReviews WithdrawalRequest[] @relation("WithdrawalClearanceReviewedBy")
+  withdrawalFinalDecisions WithdrawalRequest[] @relation("WithdrawalFinalDecisionBy")
+  readmissionRecordVerifications ReadmissionRequest[] @relation("ReadmissionRecordsVerifiedBy")
+  readmissionDepartmentReviews ReadmissionRequest[] @relation("ReadmissionDepartmentReviewedBy")
+  readmissionClearanceReviews ReadmissionRequest[] @relation("ReadmissionClearanceReviewedBy")
+  readmissionFinalDecisions ReadmissionRequest[] @relation("ReadmissionFinalDecisionBy")
 
   @@index([institutionalEmail])
   @@index([role])
@@ -617,6 +650,207 @@ model CourseChangeRequest {
   @@index([studentId, semesterId])
   @@index([status])
   @@index([type])
+}
+
+model DepartmentTransferRequest {
+  id                    String        @id @default(uuid())
+  studentId             String
+  fromDepartmentId      String
+  toDepartmentId        String
+  fromProgramId         String
+  toProgramId           String
+  academicYear          String
+  semester              SemesterType
+  reason                String
+  requestDate           DateTime      @default(now())
+  status                RequestStatus @default(PENDING)
+  reviewComments        String?
+  // Set while the request is pending/under review/approved. The unique index
+  // prevents concurrent duplicate active transfer requests without blocking
+  // later applications after rejection, cancellation, or completion.
+  activeStudentId       String?       @unique
+  transferableCredits   Int           @default(0)
+  eligibilitySnapshot   Json?
+  deficiencySnapshot    Json?
+  registrationEligibility Json?
+  finalDecisionById     String?
+  finalDecisionAt       DateTime?
+  finalDecisionNote     String?
+  finalizedById         String?
+  finalizedAt           DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  student               Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromDepartment        Department    @relation("TransferFromDepartment", fields: [fromDepartmentId], references: [id])
+  toDepartment          Department    @relation("TransferToDepartment", fields: [toDepartmentId], references: [id])
+  fromProgram           Program       @relation("TransferFromProgram", fields: [fromProgramId], references: [id])
+  toProgram             Program       @relation("TransferToProgram", fields: [toProgramId], references: [id])
+  finalDecisionBy       User?         @relation("TransferFinalDecisionBy", fields: [finalDecisionById], references: [id], onDelete: SetNull)
+  finalizedBy           User?         @relation("TransferFinalizedBy", fields: [finalizedById], references: [id], onDelete: SetNull)
+  approvals             TransferApproval[]
+  equivalencies         CourseEquivalency[]
+  history               TransferHistory?
+
+  @@index([studentId, status])
+  @@index([status, createdAt])
+  @@index([fromDepartmentId, status])
+  @@index([toDepartmentId, status])
+  @@index([toProgramId])
+}
+
+model TransferApproval {
+  id                String                    @id @default(uuid())
+  transferRequestId String
+  stage             TransferApprovalStage
+  status            RequestStatus             @default(APPROVED)
+  reviewedById      String
+  comments          String?
+  createdAt         DateTime                  @default(now())
+  transferRequest   DepartmentTransferRequest @relation(fields: [transferRequestId], references: [id], onDelete: Cascade)
+  reviewedBy        User                      @relation("TransferApprovalReviewedBy", fields: [reviewedById], references: [id])
+
+  @@index([transferRequestId, stage])
+  @@index([reviewedById])
+  @@index([createdAt])
+}
+
+model CourseEquivalency {
+  id                String                    @id @default(uuid())
+  transferRequestId String
+  sourceCourseId    String
+  targetCourseId    String
+  status            RequestStatus             @default(PENDING)
+  creditsAwarded    Int                       @default(0)
+  sourceCourseCode  String?
+  sourceCourseTitle String?
+  targetCourseCode  String?
+  targetCourseTitle String?
+  notes             String?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+  transferRequest   DepartmentTransferRequest @relation(fields: [transferRequestId], references: [id], onDelete: Cascade)
+  sourceCourse      Course                    @relation("EquivalencySourceCourse", fields: [sourceCourseId], references: [id])
+  targetCourse      Course                    @relation("EquivalencyTargetCourse", fields: [targetCourseId], references: [id])
+  reviewedBy        User?                     @relation("CourseEquivalencyReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([transferRequestId, sourceCourseId])
+  @@index([targetCourseId])
+  @@index([status])
+}
+
+model TransferHistory {
+  id                   String                    @id @default(uuid())
+  transferRequestId    String                    @unique
+  studentId            String
+  fromDepartmentId     String
+  toDepartmentId       String
+  fromProgramId        String
+  toProgramId          String
+  fromDepartmentName   String
+  toDepartmentName     String
+  fromProgramName      String
+  toProgramName        String
+  academicYear         String
+  semester             SemesterType
+  transferableCredits  Int                       @default(0)
+  deficiencySnapshot   Json?
+  registrationEligibility Json?
+  completedAt          DateTime                  @default(now())
+  finalizedById        String?
+  transferRequest      DepartmentTransferRequest @relation(fields: [transferRequestId], references: [id], onDelete: Cascade)
+  student              Student                   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromDepartment       Department                @relation("TransferHistoryFromDepartment", fields: [fromDepartmentId], references: [id])
+  toDepartment         Department                @relation("TransferHistoryToDepartment", fields: [toDepartmentId], references: [id])
+  fromProgram          Program                   @relation("TransferHistoryFromProgram", fields: [fromProgramId], references: [id])
+  toProgram            Program                   @relation("TransferHistoryToProgram", fields: [toProgramId], references: [id])
+  finalizedBy          User?                     @relation("TransferHistoryFinalizedBy", fields: [finalizedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId])
+  @@index([completedAt])
+}
+
+model WithdrawalRequest {
+  id                     String          @id @default(uuid())
+  studentId              String
+  departmentId           String
+  programId              String
+  type                   WithdrawalType
+  reason                 String
+  supportingDocumentUrl  String?
+  status                 RequestStatus   @default(PENDING)
+  activeStudentId        String?         @unique
+  effectiveDate          DateTime?
+  expectedReturnDate     DateTime?
+  departmentReviewedById String?
+  departmentReviewedAt   DateTime?
+  departmentReviewNote   String?
+  clearanceStatus        ClearanceStatus @default(PENDING)
+  clearanceReviewedById  String?
+  clearanceReviewedAt    DateTime?
+  clearanceNote          String?
+  finalDecisionById      String?
+  finalDecisionAt        DateTime?
+  finalDecisionNote      String?
+  completedAt            DateTime?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  student                Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  department             Department      @relation(fields: [departmentId], references: [id])
+  program                Program         @relation(fields: [programId], references: [id])
+  departmentReviewedBy   User?           @relation("WithdrawalDepartmentReviewedBy", fields: [departmentReviewedById], references: [id], onDelete: SetNull)
+  clearanceReviewedBy    User?           @relation("WithdrawalClearanceReviewedBy", fields: [clearanceReviewedById], references: [id], onDelete: SetNull)
+  finalDecisionBy        User?           @relation("WithdrawalFinalDecisionBy", fields: [finalDecisionById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, status])
+  @@index([status, createdAt])
+  @@index([departmentId, status])
+  @@index([type])
+}
+
+model ReadmissionRequest {
+  id                     String          @id @default(uuid())
+  studentId              String
+  previousStatus         StudentStatus?
+  targetDepartmentId     String
+  targetProgramId        String
+  reason                 String
+  status                 RequestStatus   @default(PENDING)
+  activeStudentId        String?         @unique
+  academicYear           String?
+  semester               SemesterType?
+  recordsVerifiedById    String?
+  recordsVerifiedAt      DateTime?
+  recordSnapshot         Json?
+  deficiencySnapshot     Json?
+  registrationEligibility Json?
+  departmentReviewedById String?
+  departmentReviewedAt   DateTime?
+  departmentReviewNote   String?
+  clearanceStatus        ClearanceStatus @default(PENDING)
+  clearanceReviewedById  String?
+  clearanceReviewedAt    DateTime?
+  clearanceNote          String?
+  finalDecisionById      String?
+  finalDecisionAt        DateTime?
+  finalDecisionNote      String?
+  readmittedAt           DateTime?
+  completedAt            DateTime?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  student                Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  targetDepartment       Department      @relation(fields: [targetDepartmentId], references: [id])
+  targetProgram          Program         @relation(fields: [targetProgramId], references: [id])
+  recordsVerifiedBy      User?           @relation("ReadmissionRecordsVerifiedBy", fields: [recordsVerifiedById], references: [id], onDelete: SetNull)
+  departmentReviewedBy   User?           @relation("ReadmissionDepartmentReviewedBy", fields: [departmentReviewedById], references: [id], onDelete: SetNull)
+  clearanceReviewedBy    User?           @relation("ReadmissionClearanceReviewedBy", fields: [clearanceReviewedById], references: [id], onDelete: SetNull)
+  finalDecisionBy        User?           @relation("ReadmissionFinalDecisionBy", fields: [finalDecisionById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, status])
+  @@index([status, createdAt])
+  @@index([targetDepartmentId, status])
+  @@index([targetProgramId])
 }
 
 model AuditLog {
@@ -847,14 +1081,37 @@ enum StudyMode {
 
 enum RequestStatus {
   PENDING
+  UNDER_REVIEW
+  CLEARANCE_PENDING
   APPROVED
   REJECTED
   CANCELLED
+  COMPLETED
 }
 
 enum CourseChangeType {
   ADD
   DROP
+}
+
+enum WithdrawalType {
+  TEMPORARY
+  PERMANENT
+}
+
+enum ClearanceStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  NOT_REQUIRED
+}
+
+enum TransferApprovalStage {
+  CURRENT_DEPARTMENT
+  RECEIVING_DEPARTMENT
+  COURSE_EQUIVALENCY
+  FINAL_DECISION
+  FINALIZATION
 }
 
 enum SemesterType {

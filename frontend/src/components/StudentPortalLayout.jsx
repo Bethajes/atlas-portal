@@ -30,6 +30,9 @@ const navItems = [
   { id: 'warnings', label: 'Warnings', icon: AlertTriangle, path: '/student/warnings' },
   { id: 'exit-exam', label: 'Exit Exam', icon: GraduationCap, path: '/student/exit-exam' },
   { id: 'deficiencies', label: 'Deficiencies', icon: FileText, path: '/student/deficiencies' },
+  { id: 'transfers', label: 'Department Transfer', icon: FileText, path: '/student/transfers' },
+  { id: 'withdrawals', label: 'Withdrawal', icon: AlertTriangle, path: '/student/withdrawals' },
+  { id: 'readmission', label: 'Readmission', icon: GraduationCap, path: '/student/readmission' },
   { id: 'profile', label: 'Profile', icon: User, path: '/student/profile' },
 ];
 

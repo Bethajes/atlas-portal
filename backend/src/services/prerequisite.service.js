@@ -14,8 +14,20 @@ const { letterToPoints } = require('../utils/gpa');
  * Return the set of course IDs the student has completed (any status
  * COMPLETED), across both enrollment models.
  */
+async function getTransferCreditCourseIds(studentId, client = prisma) {
+  if (typeof client.courseEquivalency?.findMany !== 'function') return new Set();
+  const rows = await client.courseEquivalency.findMany({
+    where: {
+      status: 'APPROVED',
+      transferRequest: { studentId, status: 'COMPLETED' },
+    },
+    select: { targetCourseId: true },
+  });
+  return new Set(rows.map((row) => row.targetCourseId).filter(Boolean));
+}
+
 async function getCompletedCourseIds(studentId, client = prisma) {
-  const [sectionRows, enrollmentRows] = await Promise.all([
+  const [sectionRows, enrollmentRows, transferIds] = await Promise.all([
     client.sectionEnrollment.findMany({
       where: { studentId, status: 'COMPLETED' },
       select: { section: { select: { courseId: true } } },
@@ -24,9 +36,10 @@ async function getCompletedCourseIds(studentId, client = prisma) {
       where: { studentId, status: 'COMPLETED' },
       select: { courseId: true },
     }),
+    getTransferCreditCourseIds(studentId, client),
   ]);
 
-  const ids = new Set();
+  const ids = new Set(transferIds);
   for (const row of sectionRows) {
     if (row.section?.courseId) ids.add(row.section.courseId);
   }
@@ -54,7 +67,7 @@ async function hasPassedCourse(studentId, courseId, client = prisma) {
     getNumberSetting('academic.passingScore'),
   ]);
 
-  const [sectionRows, enrollmentRows] = await Promise.all([
+  const [sectionRows, enrollmentRows, transferIds] = await Promise.all([
     client.sectionEnrollment.findMany({
       where: { studentId, status: 'COMPLETED', section: { courseId } },
       select: { letterGrade: true, grade: true },
@@ -63,8 +76,10 @@ async function hasPassedCourse(studentId, courseId, client = prisma) {
       where: { studentId, courseId, status: 'COMPLETED' },
       select: { letterGrade: true, grade: true },
     }),
+    getTransferCreditCourseIds(studentId, client),
   ]);
 
+  if (transferIds.has(courseId)) return true;
   return [...sectionRows, ...enrollmentRows].some((record) =>
     isPassingRecord(record, minPoints, minScore)
   );
@@ -78,7 +93,7 @@ async function hasPassedCourse(studentId, courseId, client = prisma) {
 async function getMissingPrerequisites(studentId, courseIds, client = prisma) {
   if (!courseIds || courseIds.length === 0) return [];
 
-  const [prerequisites, completedIds, minPoints, minScore] = await Promise.all([
+  const [prerequisites, completedIds, transferIds, minPoints, minScore] = await Promise.all([
     client.coursePrerequisites.findMany({
       where: { courseId: { in: courseIds } },
       include: {
@@ -91,14 +106,16 @@ async function getMissingPrerequisites(studentId, courseIds, client = prisma) {
       },
     }),
     getCompletedCourseIds(studentId, client),
-    getNumberSetting('academic.passingGradePoints'),
-    getNumberSetting('academic.passingScore'),
+    getTransferCreditCourseIds(studentId, client),
+    getNumberSetting('academic.passingGradePoints', client),
+    getNumberSetting('academic.passingScore', client),
   ]);
 
   if (prerequisites.length === 0) return [];
 
   // A completed course only satisfies a prerequisite if it was actually passed.
-  const passedIds = new Set();
+  // Approved transfer equivalencies are already verified as passed.
+  const passedIds = new Set(transferIds);
   const completedList = [...completedIds];
   if (completedList.length > 0) {
     const [sectionRows, enrollmentRows] = await Promise.all([
@@ -153,6 +170,7 @@ async function getMissingPrerequisites(studentId, courseIds, client = prisma) {
 
 module.exports = {
   getCompletedCourseIds,
+  getTransferCreditCourseIds,
   hasPassedCourse,
   getMissingPrerequisites,
   isPassingRecord,

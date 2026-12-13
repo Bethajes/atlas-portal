@@ -19,7 +19,19 @@ function isPassed(letterGrade, score, minPoints, minScore) {
 }
 
 async function collectAttempts(studentId, client = prisma) {
-  const [sectionRows, legacyRows] = await Promise.all([
+  const equivalencyQuery = typeof client.courseEquivalency?.findMany === 'function'
+    ? client.courseEquivalency.findMany({
+        where: {
+          status: 'APPROVED',
+          transferRequest: { studentId, status: 'COMPLETED' },
+        },
+        include: {
+          targetCourse: { select: { id: true, code: true, title: true, credits: true } },
+        },
+      })
+    : Promise.resolve([]);
+
+  const [sectionRows, legacyRows, equivalencyRows] = await Promise.all([
     client.sectionEnrollment.findMany({
       where: { studentId },
       include: {
@@ -40,6 +52,7 @@ async function collectAttempts(studentId, client = prisma) {
       },
       orderBy: { enrolledAt: 'asc' },
     }),
+    equivalencyQuery,
   ]);
 
   const attempts = [];
@@ -78,6 +91,27 @@ async function collectAttempts(studentId, client = prisma) {
       score: row.grade ?? null,
     });
   }
+  // Approved equivalencies from finalized transfers count as completed
+  // attempts for the destination course without rewriting historical grades.
+  for (const row of equivalencyRows) {
+    const course = row.targetCourse;
+    if (!course) continue;
+    const key = `t:${row.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    attempts.push({
+      courseId: course.id,
+      courseCode: course.code,
+      courseTitle: course.title,
+      credits: Number(row.creditsAwarded ?? course.credits) || 0,
+      semesterId: null,
+      semesterName: 'Approved transfer credit',
+      status: 'COMPLETED',
+      letterGrade: null,
+      score: null,
+      transferred: true,
+    });
+  }
   return attempts;
 }
 
@@ -97,8 +131,8 @@ async function getStudentDeficiencyReport(studentId, client = prisma) {
   }
 
   const [minPoints, minScore, attempts, requiredProgramCourses] = await Promise.all([
-    getNumberSetting('academic.passingGradePoints'),
-    getNumberSetting('academic.passingScore'),
+    getNumberSetting('academic.passingGradePoints', client),
+    getNumberSetting('academic.passingScore', client),
     collectAttempts(studentId, client),
     client.programCourse.findMany({
       where: { programId: student.programId, isRequired: true },
@@ -119,7 +153,7 @@ async function getStudentDeficiencyReport(studentId, client = prisma) {
   const passedCourseIds = new Set();
 
   for (const [courseId, courseAttempts] of byCourse.entries()) {
-    const passed = courseAttempts.some((a) => isPassed(a.letterGrade, a.score, minPoints, minScore) || (a.status === 'COMPLETED' && isPassed(a.letterGrade, a.score, minPoints, minScore)));
+    const passed = courseAttempts.some((a) => a.transferred || isPassed(a.letterGrade, a.score, minPoints, minScore));
     const latest = courseAttempts[courseAttempts.length - 1];
     const failedAttempts = courseAttempts.filter((a) => a.status === 'FAILED' || (a.status === 'COMPLETED' && !isPassed(a.letterGrade, a.score, minPoints, minScore)));
     const incompleteAttempts = courseAttempts.filter((a) => !['COMPLETED', 'FAILED', 'DROPPED', 'WITHDRAWN'].includes(String(a.status || '').toUpperCase()));
@@ -173,7 +207,7 @@ async function getStudentDeficiencyReport(studentId, client = prisma) {
     const course = pc.course;
     if (!course) continue;
     const attemptsForCourse = byCourse.get(course.id) || [];
-    const passed = attemptsForCourse.some((a) => isPassed(a.letterGrade, a.score, minPoints, minScore));
+    const passed = attemptsForCourse.some((a) => a.transferred || isPassed(a.letterGrade, a.score, minPoints, minScore));
     if (passed) {
       passedRequiredCredits += Number(course.credits) || 0;
       continue;

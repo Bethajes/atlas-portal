@@ -21,6 +21,21 @@ const {
   createCourseChangeRequest,
   listMyCourseChangeRequests,
 } = require('../controllers/registrationRequest.controller');
+const {
+  submitTransfer,
+  listMyTransfers,
+  getMyTransfer,
+  cancelMyTransfer,
+  submitWithdrawal,
+  listMyWithdrawals,
+  getMyWithdrawal,
+  cancelMyWithdrawal,
+  submitReadmission,
+  listMyReadmissions,
+  getMyReadmission,
+  cancelMyReadmission,
+} = require('../controllers/academicRequest.controller');
+const upload = require('../utils/upload');
 
 const STUDENT_UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads', 'students');
 if (!fs.existsSync(STUDENT_UPLOADS_DIR)) {
@@ -65,6 +80,24 @@ router.post('/late-registration-requests', authenticateToken, authorizeRoles('ST
 router.get('/late-registration-requests', authenticateToken, authorizeRoles('STUDENT'), listMyLateRegistrationRequests);
 router.post('/course-change-requests', authenticateToken, authorizeRoles('STUDENT'), createCourseChangeRequest);
 router.get('/course-change-requests', authenticateToken, authorizeRoles('STUDENT'), listMyCourseChangeRequests);
+
+// Department transfer requests
+router.post('/transfer-requests', authenticateToken, authorizeRoles('STUDENT'), submitTransfer);
+router.get('/transfer-requests', authenticateToken, authorizeRoles('STUDENT'), listMyTransfers);
+router.get('/transfer-requests/:id', authenticateToken, authorizeRoles('STUDENT'), getMyTransfer);
+router.put('/transfer-requests/:id/cancel', authenticateToken, authorizeRoles('STUDENT'), cancelMyTransfer);
+
+// Withdrawal requests (supporting document optional)
+router.post('/withdrawal-requests', authenticateToken, authorizeRoles('STUDENT'), upload.single('document'), submitWithdrawal);
+router.get('/withdrawal-requests', authenticateToken, authorizeRoles('STUDENT'), listMyWithdrawals);
+router.get('/withdrawal-requests/:id', authenticateToken, authorizeRoles('STUDENT'), getMyWithdrawal);
+router.put('/withdrawal-requests/:id/cancel', authenticateToken, authorizeRoles('STUDENT'), cancelMyWithdrawal);
+
+// Readmission applications
+router.post('/readmission-requests', authenticateToken, authorizeRoles('STUDENT'), submitReadmission);
+router.get('/readmission-requests', authenticateToken, authorizeRoles('STUDENT'), listMyReadmissions);
+router.get('/readmission-requests/:id', authenticateToken, authorizeRoles('STUDENT'), getMyReadmission);
+router.put('/readmission-requests/:id/cancel', authenticateToken, authorizeRoles('STUDENT'), cancelMyReadmission);
 router.get('/assignments', authenticateToken, authorizeRoles('STUDENT'), async (req, res) => {
   // Proxy to assignment controller logic
   const { getMyAssignments } = require('../controllers/assignment.controller');

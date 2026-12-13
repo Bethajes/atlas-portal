@@ -321,6 +321,9 @@ const RegistrarDashboard = () => {
               { label: 'Students',      to: '/registrar/students' },
               { label: 'Warnings',      to: '/registrar/warnings' },
               { label: 'Exit Exams',    to: '/registrar/exit-exams' },
+              { label: 'Transfers',     to: '/registrar/transfers' },
+              { label: 'Withdrawals',   to: '/registrar/withdrawals' },
+              { label: 'Readmissions',  to: '/registrar/readmissions' },
               { label: 'Reports',       to: '/registrar/reports' },
               { label: 'Academic Setup',to: '/registrar/setup' },
             ].map(({ label, to, badge }) => (

@@ -48,6 +48,27 @@ const {
   listCourseChangeRequests,
   reviewCourseChangeRequest,
 } = require('../controllers/registrationRequest.controller');
+const {
+  listTransfers,
+  getTransfer,
+  reviewTransferCurrentDepartment,
+  reviewTransferReceivingDepartment,
+  getTransferEquivalencyCandidates,
+  evaluateTransferEquivalencies,
+  decideTransfer,
+  finalizeTransfer,
+  listWithdrawals,
+  getWithdrawal,
+  reviewWithdrawalDepartment,
+  reviewWithdrawalClearance,
+  decideWithdrawal,
+  listReadmissions,
+  getReadmission,
+  verifyReadmission,
+  reviewReadmissionDepartment,
+  reviewReadmissionClearance,
+  decideReadmission,
+} = require('../controllers/academicRequest.controller');
 const { authenticateToken: protect, authorizeRoles } = require('../middleware/auth.middleware');
 const { allowRoles } = require('../middleware/role.middleware');
 const {
@@ -123,6 +144,31 @@ router.put('/late-registration-requests/:id/review', requireRegistrarPermission(
 // Course add/drop requests
 router.get('/course-change-requests', requireRegistrarPermission('registrations.view'), listCourseChangeRequests);
 router.put('/course-change-requests/:id/review', requireRegistrarPermission('registrations.approve'), reviewCourseChangeRequest);
+
+// Department transfers
+router.get('/transfers', requireRegistrarPermission('transfers.view'), listTransfers);
+router.get('/transfers/:id', requireRegistrarPermission('transfers.view'), getTransfer);
+router.put('/transfers/:id/current-department-review', requireRegistrarPermission('transfers.review'), reviewTransferCurrentDepartment);
+router.put('/transfers/:id/receiving-department-review', requireRegistrarPermission('transfers.review'), reviewTransferReceivingDepartment);
+router.get('/transfers/:id/equivalency-candidates', requireRegistrarPermission('transfers.evaluate'), getTransferEquivalencyCandidates);
+router.put('/transfers/:id/equivalencies', requireRegistrarPermission('transfers.evaluate'), evaluateTransferEquivalencies);
+router.put('/transfers/:id/decision', requireRegistrarPermission('transfers.approve'), decideTransfer);
+router.put('/transfers/:id/finalize', requireRegistrarPermission('transfers.finalize'), finalizeTransfer);
+
+// Withdrawals
+router.get('/withdrawals', requireRegistrarPermission('withdrawals.view'), listWithdrawals);
+router.get('/withdrawals/:id', requireRegistrarPermission('withdrawals.view'), getWithdrawal);
+router.put('/withdrawals/:id/department-review', requireRegistrarPermission('withdrawals.review'), reviewWithdrawalDepartment);
+router.put('/withdrawals/:id/clearance', requireRegistrarPermission('finance.clearance'), reviewWithdrawalClearance);
+router.put('/withdrawals/:id/decision', requireRegistrarPermission('withdrawals.approve'), decideWithdrawal);
+
+// Readmissions
+router.get('/readmissions', requireRegistrarPermission('readmissions.view'), listReadmissions);
+router.get('/readmissions/:id', requireRegistrarPermission('readmissions.view'), getReadmission);
+router.put('/readmissions/:id/verify-records', requireRegistrarPermission('readmissions.review'), verifyReadmission);
+router.put('/readmissions/:id/department-review', requireRegistrarPermission('readmissions.review'), reviewReadmissionDepartment);
+router.put('/readmissions/:id/clearance', requireRegistrarPermission('finance.clearance'), reviewReadmissionClearance);
+router.put('/readmissions/:id/decision', requireRegistrarPermission('readmissions.approve'), decideReadmission);
 
 // Lifecycle management (parameterized — must be after static routes above)
 router.post('/students/:studentId/progress', requireRegistrarPermission('students.progress'), progressStudentHandler);
