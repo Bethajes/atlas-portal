@@ -1,9 +1,11 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
+const { authenticateToken } = require('./src/middleware/auth.middleware');
 
 const app = express();
 app.disable('x-powered-by');
@@ -80,7 +82,39 @@ app.use(
 );
 app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || '1mb' }));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Authenticated file access (replaces public static uploads).
+const UPLOADS_ROOT = path.join(__dirname, 'uploads');
+const authenticateTokenOrQuery = (req, res, next) => {
+  if (!req.headers.authorization && req.query?.token) {
+    req.headers.authorization = `Bearer ${String(req.query.token)}`;
+  }
+  return authenticateToken(req, res, next);
+};
+app.use('/uploads', authenticateTokenOrQuery, (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(405).json({ success: false, message: 'Method not allowed' });
+  }
+  let raw;
+  try {
+    raw = decodeURIComponent(req.path || '');
+  } catch {
+    return res.status(400).json({ success: false, message: 'Invalid file path' });
+  }
+  const normalized = path.normalize(raw).replace(/^(\.\.[/\\])+/, '');
+  const resolved = path.resolve(UPLOADS_ROOT, '.' + normalized);
+  if (resolved !== UPLOADS_ROOT && !resolved.startsWith(UPLOADS_ROOT + path.sep)) {
+    return res.status(400).json({ success: false, message: 'Invalid file path' });
+  }
+  fs.stat(resolved, (err, stat) => {
+    if (err || !stat.isFile()) {
+      return res.status(404).json({ success: false, message: 'File not found' });
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.sendFile(resolved);
+  });
+});
 app.use((req, res, next) => {
   if (process.env.NODE_ENV === 'production') {
     // In production: log errors only (done in global error handler)

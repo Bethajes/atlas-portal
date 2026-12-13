@@ -29,6 +29,7 @@ const navItems = [
   { id: 'notifications', label: 'Notifications', icon: Bell, path: '/student/notifications' },
   { id: 'warnings', label: 'Warnings', icon: AlertTriangle, path: '/student/warnings' },
   { id: 'exit-exam', label: 'Exit Exam', icon: GraduationCap, path: '/student/exit-exam' },
+  { id: 'deficiencies', label: 'Deficiencies', icon: FileText, path: '/student/deficiencies' },
   { id: 'profile', label: 'Profile', icon: User, path: '/student/profile' },
 ];
 

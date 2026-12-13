@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../api/axios';
-import { API_ORIGIN } from '../config/api';
+import { authenticatedFileUrl as fileUrl } from '../utils/authenticatedFile';
 import { Mail, Building2, GraduationCap, CheckCircle2, PencilLine, Save, Bell } from 'lucide-react';
 import StudentPortalLayout from '../components/StudentPortalLayout';
 
@@ -16,7 +16,6 @@ export default function StudentProfile() {
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsMessage, setPrefsMessage] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
-  const apiHost = API_ORIGIN;
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -155,7 +154,7 @@ export default function StudentProfile() {
             <div className="w-24 h-24 rounded-full bg-indigo-100 flex items-center justify-center overflow-hidden border-4 border-white shadow-sm ring-1 ring-slate-200">
               {(profile?.photoUrl || profile?.profileImage) && !imageFailed ? (
                 <img
-                  src={`${apiHost}${profile.photoUrl || profile.profileImage}`}
+                  src={fileUrl(profile.photoUrl || profile.profileImage)}
                   alt={profile.fullName}
                   className="w-full h-full object-cover"
                   onError={() => setImageFailed(true)}

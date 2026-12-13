@@ -30,6 +30,7 @@ import StudentTranscript from './pages/StudentTranscript';
 import StudentNotifications from './pages/StudentNotifications';
 import StudentWarnings from './pages/StudentWarnings';
 import StudentExitExam from './pages/StudentExitExam';
+import StudentDeficiencies from './pages/StudentDeficiencies';
 
 
 // Auto-redirect to the right portal based on role
@@ -129,6 +130,12 @@ export default function App() {
           <Route path="/student/exit-exam" element={
             <ProtectedRoute allowedRoles={['STUDENT']}>
               <StudentExitExam />
+            </ProtectedRoute>
+          } />
+
+          <Route path="/student/deficiencies" element={
+            <ProtectedRoute allowedRoles={['STUDENT']}>
+              <StudentDeficiencies />
             </ProtectedRoute>
           } />
 
