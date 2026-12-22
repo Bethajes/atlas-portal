@@ -2,6 +2,11 @@ const prisma = require('../services/prisma');
 const { computeAcademicRecord } = require('../services/grading.service');
 const { getRegistrationState, canStudentAttemptRegistration } = require('../utils/registrationWindow');
 const { checkGraduationEligibility } = require('../services/lifecycle.service');
+const { sanitizeUserGraph } = require('../utils/safeUser');
+const {
+  DOCUMENT_CATEGORIES,
+  registerDocument,
+} = require('../services/documentAsset.service');
 
 /**
  * @desc    Get current student's full profile
@@ -20,7 +25,6 @@ const getMyProfile = async (req, res) => {
             id: true,
             name: true,
             institutionalEmail: true,
-            recoveryEmail: true,
             role: true,
             emailVerified: true,
             createdAt: true,
@@ -80,7 +84,7 @@ const getMyProfile = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: {
+      data: sanitizeUserGraph({
         ...student,
         academicSummary: {
           totalCreditsEarned: record.earnedCredits,
@@ -88,7 +92,7 @@ const getMyProfile = async (req, res) => {
           currentCourses: student.enrollment.length,
           completedCourses: record.entries.length,
         },
-      },
+      }),
     });
   } catch (error) {
     console.error('Get profile error:', error);
@@ -177,7 +181,11 @@ const updateStudentMe = async (req, res) => {
 
     const student = await prisma.student.findUnique({
       where: { userId },
-      include: { user: true },
+      include: {
+        user: {
+          select: { id: true, name: true, institutionalEmail: true, profileImage: true },
+        },
+      },
     });
 
     if (!student) {
@@ -221,6 +229,24 @@ const updateStudentMe = async (req, res) => {
         },
       }),
     ]);
+
+    if (uploadedPhotoUrl) {
+      try {
+        await registerDocument({
+          storagePath: uploadedPhotoUrl,
+          category: DOCUMENT_CATEGORIES.STUDENT_PHOTO,
+          ownerUserId: student.userId,
+          studentId: student.id,
+          entityType: 'Student',
+          entityId: student.id,
+          uploadedBy: userId,
+          mimeType: req.file?.mimetype,
+          sizeBytes: req.file?.size,
+        });
+      } catch (documentError) {
+        console.error('Student photo registration failed:', documentError.message);
+      }
+    }
 
     res.status(200).json({
       success: true,

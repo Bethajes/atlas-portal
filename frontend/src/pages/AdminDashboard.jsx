@@ -231,7 +231,7 @@ export default function AdminDashboard() {
       setNotifications(notifList);
       setPayments(paymentList);
 
-      const paidStatuses = new Set(['APPROVED', 'PAID', 'SUCCESS']);
+      const paidStatuses = new Set(['APPROVED', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'VERIFIED']);
       const pendingStatuses = new Set(['PENDING', 'SUBMITTED', 'PROCESSING']);
       const paymentSummary = paymentList.reduce(
         (acc, row) => {
@@ -527,7 +527,7 @@ export default function AdminDashboard() {
   }, [payments]);
 
   const paymentsFilteredSorted = useMemo(() => {
-    const paidStatuses = new Set(['APPROVED', 'PAID', 'SUCCESS']);
+    const paidStatuses = new Set(['APPROVED', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'VERIFIED']);
     const pendingStatuses = new Set(['PENDING', 'SUBMITTED', 'PROCESSING']);
 
     const q = paymentSearchTerm.trim().toLowerCase();
@@ -1052,7 +1052,7 @@ export default function AdminDashboard() {
                     ) : (
                       <tbody className="divide-y divide-white/[0.03]">
                         {paymentsPaged.map((row) => {
-                          const paidStatuses = new Set(['APPROVED', 'PAID', 'SUCCESS']);
+                          const paidStatuses = new Set(['APPROVED', 'PAID', 'SUCCESS', 'SUCCESSFUL', 'VERIFIED']);
                           const pendingStatuses = new Set(['PENDING', 'SUBMITTED', 'PROCESSING']);
                           const displayStatus = paidStatuses.has(row.status)
                             ? 'PAID'

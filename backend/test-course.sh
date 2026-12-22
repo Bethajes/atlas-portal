@@ -1,20 +1,6 @@
-#!/bin/bash
-
-echo "🔑 Getting admin token..."
-TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"institutionalEmail":"admin@atlas.edu.et","password":"admin123"}' \
-  | grep -o '"accessToken":"[^"]*"' | cut -d'"' -f4)
-
-echo "Token: ${TOKEN:0:50}..."
-
-echo ""
-echo "📚 Getting departments..."
-curl -s -H "Authorization: Bearer $TOKEN" \
-  http://localhost:5000/api/academic/departments | head -c 500
-
-echo ""
-echo ""
-echo "📚 Getting semesters..."
-curl -s -H "Authorization: Bearer $TOKEN" \
-  http://localhost:5000/api/academic/semesters/active
+#!/usr/bin/env bash
+# DEPRECATED - disabled. This legacy probe embedded a hardcoded admin
+# password. Exercise course APIs through the test suite (npm test) or
+# with a short-lived token obtained from an authenticated login.
+echo "test-course.sh is disabled: it contained hardcoded credentials." >&2
+exit 1

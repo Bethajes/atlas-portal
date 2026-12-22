@@ -22,6 +22,19 @@ const authorize = (...roles) => {
 
 const isDepartmentHead = async (req, res, next) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
+    // ADMIN may use the department-head surface for oversight; controllers
+    // still scope records to a headed department where applicable.
+    if (req.user.role === 'ADMIN') return next();
+    if (req.user.role !== 'INSTRUCTOR') {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied. Department head only.',
+      });
+    }
+
     const instructor = await prisma.instructor.findUnique({
       where: { userId: req.user.id },
       include: { headedDepartment: true },
@@ -60,4 +73,5 @@ module.exports = {
   isRegistrar,
   isInstructorOrAdmin,
   isAdminOrRegistrar,
+  isDepartmentHead,
 };

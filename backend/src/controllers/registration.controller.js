@@ -22,6 +22,10 @@ const {
   submitRegistration,
   getOutstandingPriorBalance,
 } = require('../services/registration.service');
+const {
+  DOCUMENT_CATEGORIES,
+  registerDocument,
+} = require('../services/documentAsset.service');
 
 function sendRegistrationError(res, error) {
   if (error instanceof RegistrationError) {
@@ -392,8 +396,9 @@ const uploadReceiptAndSubmit = asyncHandler(async (req, res) => {
 
       const reference = `PROOF-${crypto.randomUUID()}`;
 
-      await tx.payment.create({
+      const payment = await tx.payment.create({
         data: {
+          id: crypto.randomUUID(),
           studentId: registration.studentId,
           invoiceId: invoice.id,
           amount: invoice.totalAmount,
@@ -404,6 +409,18 @@ const uploadReceiptAndSubmit = asyncHandler(async (req, res) => {
           notes: 'Registration payment proof',
         },
       });
+
+      await registerDocument({
+        storagePath: proofUrl,
+        category: DOCUMENT_CATEGORIES.REGISTRATION_RECEIPT,
+        ownerUserId: userId,
+        studentId: registration.studentId,
+        entityType: 'Payment',
+        entityId: payment.id,
+        uploadedBy: userId,
+        mimeType: req.file.mimetype,
+        sizeBytes: req.file.size,
+      }, tx);
 
       await tx.semesterRegistration.update({
         where: { id },

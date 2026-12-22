@@ -86,6 +86,7 @@ class AwashService {
           success: response.data.data.status === 'SUCCESS',
           status: response.data.data.status,
           amount: response.data.data.amount,
+          currency: response.data.data.currency,
           reference: response.data.data.reference,
           rawResponse: response.data,
         };
@@ -99,23 +100,29 @@ class AwashService {
   }
 
   /**
-   * Verifies the webhook signature
-   * @param {Object} payload - The request body
+   * Verifies the webhook signature against the exact received bytes.
+   * Re-serializing parsed JSON is not byte-stable and is not accepted.
+   * @param {Object} payload - Parsed request body (for fallback identification only)
    * @param {string} signature - The signature header
+   * @param {Buffer|string} rawBody - Raw request payload as received
    * @returns {boolean}
    */
-  verifyWebhookSignature(payload, signature) {
+  verifyWebhookSignature(payload, signature, rawBody) {
     const crypto = require('crypto');
     const secret = process.env.ARIFPAY_WEBHOOK_SECRET;
-    
-    if (!secret || !signature) return false;
+
+    if (!secret || !signature || rawBody === undefined || rawBody === null) return false;
+    if (typeof rawBody !== 'string' && !Buffer.isBuffer(rawBody)) return false;
 
     const expectedSignature = crypto
       .createHmac('sha256', secret)
-      .update(JSON.stringify(payload))
+      .update(rawBody)
       .digest('hex');
 
-    return expectedSignature === signature;
+    const provided = String(signature).trim().toLowerCase();
+    const expected = expectedSignature.toLowerCase();
+    if (provided.length !== expected.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
   }
 }
 

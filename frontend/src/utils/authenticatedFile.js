@@ -10,22 +10,23 @@ export function getAccessToken() {
 }
 
 /**
- * Build an authenticated URL for a file served from /uploads.
+ * Resolve an uploaded file path to a plain same-origin URL.
  *
- * Uploaded files are no longer public. Browsers cannot attach an
- * Authorization header to <img>, <a download>, or <iframe> requests, so the
- * backend accepts the same access token as a query parameter for GET/HEAD
- * requests only. The token is URL-encoded and never appended twice.
+ * Access tokens are never appended to URLs. Uploaded files require an
+ * Authorization header, so UI components must fetch them through axios (see
+ * AuthenticatedImage and downloadDocument) instead of assigning this URL to
+ * <img src> or <a href> directly.
  */
 export function authenticatedFileUrl(path, origin = API_ORIGIN) {
   if (!path) return '';
   const value = String(path);
   if (/^https?:\/\//i.test(value)) return value;
+  return `${origin}${value.startsWith('/') ? value : `/${value}`}`;
+}
 
-  const base = `${origin}${value.startsWith('/') ? value : `/${value}`}`;
-  const token = getAccessToken();
-  if (!token) return base;
-  return `${base}${base.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+export function isLocalUpload(path) {
+  return typeof path === 'string'
+    && (path.startsWith('/uploads/') || path.startsWith('uploads/'));
 }
 
 export default authenticatedFileUrl;

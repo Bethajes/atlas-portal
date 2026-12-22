@@ -6,6 +6,26 @@ const {
   scoreToGrade,
 } = require('../services/grading.service');
 const { sendNotification } = require('../services/notification.service');
+const { instructorTeachesCourse } = require('../services/authorization.service');
+
+/**
+ * Instructors may only grade/read grades for courses they teach (direct
+ * Course.instructorId or via a taught section). ADMIN is unrestricted.
+ * Returns true when the request may proceed; otherwise sends the error
+ * response (404 unknown course / 403 not the course instructor).
+ */
+async function assertInstructorOwnsCourse(req, res, courseId) {
+  const { allowed, course } = await instructorTeachesCourse(req.user.id, courseId);
+  if (!course) {
+    res.status(404).json({ success: false, message: 'Course not found' });
+    return false;
+  }
+  if (!allowed) {
+    res.status(403).json({ success: false, message: 'Not authorized for this course' });
+    return false;
+  }
+  return true;
+}
 
 const getMyGrades = async (req, res) => {
   try {
@@ -81,6 +101,10 @@ const enterFinalGrade = async (req, res) => {
       });
     }
 
+    if (req.user.role === 'INSTRUCTOR') {
+      if (!(await assertInstructorOwnsCourse(req, res, courseId))) return;
+    }
+
     const student = await prisma.student.findUnique({
       where: { userId: studentUserId },
       select: { id: true },
@@ -89,6 +113,20 @@ const enterFinalGrade = async (req, res) => {
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
+
+    // Capture the prior grade (either enrollment model) for the audit row.
+    const [priorSection, priorLegacy] = await Promise.all([
+      prisma.sectionEnrollment.findFirst({
+        where: { studentId: student.id, section: { courseId, ...(semesterId ? { semesterId } : {}) } },
+        select: { grade: true, letterGrade: true },
+      }),
+      prisma.enrollment.findFirst({
+        where: { studentId: student.id, courseId, ...(semesterId ? { semesterId } : {}) },
+        select: { grade: true, letterGrade: true },
+      }),
+    ]);
+    const priorGrade = priorSection?.grade ?? priorLegacy?.grade ?? null;
+    const priorLetterGrade = priorSection?.letterGrade ?? priorLegacy?.letterGrade ?? null;
 
     const result = await prisma.$transaction(async (tx) => {
       const applied = await applyFinalGrade({
@@ -125,6 +163,26 @@ const enterFinalGrade = async (req, res) => {
         select: { code: true },
       });
 
+      // Immutable audit trail for every grade write (old and new values).
+      await tx.auditLog.create({
+        data: {
+          id: crypto.randomUUID(),
+          userId: req.user.id,
+          action: 'ENTER_FINAL_GRADE',
+          resource: 'Grade',
+          details: {
+            studentId: student.id,
+            studentUserId,
+            courseId,
+            semesterId,
+            oldScore: priorGrade,
+            oldLetterGrade: priorLetterGrade,
+            newScore: applied.score,
+            newLetterGrade: applied.letterGrade,
+          },
+        },
+      });
+
       return { ...applied, courseCode: course?.code || null };
     });
 
@@ -155,22 +213,31 @@ const getCourseGrades = async (req, res) => {
   try {
     const { courseId } = req.params;
 
+    if (req.user.role === 'INSTRUCTOR') {
+      if (!(await assertInstructorOwnsCourse(req, res, courseId))) return;
+    } else {
+      const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true } });
+      if (!course) {
+        return res.status(404).json({ success: false, message: 'Course not found' });
+      }
+    }
+
     const enrollments = await prisma.enrollment.findMany({
       where: { courseId },
       include: {
         student: {
           include: {
-            user: { select: { name: true, institutionalEmail: true } },
+            user: { select: { name: true } },
           },
         },
         course: { select: { title: true, credits: true } },
       },
     });
 
+    // Explicit DTO: no institutional emails in the gradebook projection.
     const grades = enrollments.map((e) => ({
       studentId: e.student?.studentId,
       name: e.student?.user?.name,
-      email: e.student?.user?.institutionalEmail,
       score: e.grade,
       letterGrade: e.letterGrade || scoreToGrade(e.grade)?.letterGrade || null,
       status: e.status,

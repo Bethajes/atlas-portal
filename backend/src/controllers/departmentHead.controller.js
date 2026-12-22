@@ -265,6 +265,20 @@ const promoteToDepartmentHead = async (req, res) => {
       data: { headId: instructor.id },
     });
 
+    await prisma.auditLog.create({
+      data: {
+        id: require('crypto').randomUUID(),
+        userId: req.user.id,
+        action: 'PROMOTE_DEPARTMENT_HEAD',
+        resource: 'Department',
+        details: {
+          departmentId: instructor.departmentId,
+          instructorId: instructor.id,
+          instructorUserId: instructor.userId,
+        },
+      },
+    });
+
     res.status(200).json({ success: true, message: 'Promoted to department head' });
   } catch (error) {
     console.error(error);

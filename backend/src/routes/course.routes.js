@@ -21,15 +21,17 @@ router.get('/', authenticateToken, getCourses);
 router.get('/:id', authenticateToken, getCourse);
 router.put('/:id', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR'), updateCourse);
 
-// Get students in a course
+// Get students in a course (assigned instructor, registrar, or admin only;
+// instructors qualify via Course.instructorId or a taught section)
 router.get('/:courseId/students', authenticateToken, authorizeRoles('INSTRUCTOR', 'REGISTRAR', 'ADMIN'), async (req, res) => {
   const prisma = require('../services/prisma');
+  const { instructorTeachesCourse } = require('../services/authorization.service');
   try {
     const { courseId } = req.params;
     if (req.user.role === 'INSTRUCTOR') {
-      const instructor = await prisma.instructor.findUnique({ where: { userId: req.user.id } });
-      const course = await prisma.course.findFirst({ where: { id: courseId, instructorId: instructor?.id } });
-      if (!course) return res.status(403).json({ success: false, message: 'Not authorized for this course' });
+      const { allowed, course } = await instructorTeachesCourse(req.user.id, courseId);
+      if (!course) return res.status(404).json({ success: false, message: 'Course not found' });
+      if (!allowed) return res.status(403).json({ success: false, message: 'Not authorized for this course' });
     }
     const enrollments = await prisma.enrollment.findMany({
       where: { courseId, status: 'ENROLLED' },

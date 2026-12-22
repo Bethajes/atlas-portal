@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authenticatedFileUrl, getAccessToken } from './authenticatedFile';
+import { afterEach, describe, expect, it } from 'vitest';
+import { authenticatedFileUrl, getAccessToken, isLocalUpload } from './authenticatedFile';
 
 describe('authenticated upload URLs', () => {
   afterEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    vi.unstubAllGlobals();
   });
 
   it('returns an empty string when no path is supplied', () => {
@@ -13,20 +12,20 @@ describe('authenticated upload URLs', () => {
     expect(authenticatedFileUrl(null)).toBe('');
   });
 
-  it('prefers the session access token and URL-encodes it', () => {
+  it('never appends the access token to an upload URL', () => {
     localStorage.setItem('accessToken', 'local-token');
     sessionStorage.setItem('accessToken', 'session token/+');
     expect(getAccessToken()).toBe('session token/+');
-    expect(authenticatedFileUrl('/uploads/students/photo.png', 'https://portal.example')).toBe(
-      'https://portal.example/uploads/students/photo.png?token=session%20token%2F%2B',
-    );
+    const url = authenticatedFileUrl('/uploads/students/photo.png', 'https://portal.example');
+    expect(url).toBe('https://portal.example/uploads/students/photo.png');
+    expect(url).not.toContain('token=');
   });
 
-  it('appends the token to paths that already have query parameters', () => {
+  it('preserves existing query parameters without adding a token', () => {
     localStorage.setItem('accessToken', 'abc123');
-    expect(authenticatedFileUrl('/uploads/admissions/file.pdf?v=2', 'https://portal.example')).toBe(
-      'https://portal.example/uploads/admissions/file.pdf?v=2&token=abc123',
-    );
+    const url = authenticatedFileUrl('/uploads/admissions/file.pdf?v=2', 'https://portal.example');
+    expect(url).toBe('https://portal.example/uploads/admissions/file.pdf?v=2');
+    expect(url).not.toContain('token=');
   });
 
   it('does not modify absolute external URLs', () => {
@@ -34,5 +33,12 @@ describe('authenticated upload URLs', () => {
     expect(authenticatedFileUrl('https://cdn.example/file.pdf', 'https://portal.example')).toBe(
       'https://cdn.example/file.pdf',
     );
+  });
+
+  it('recognizes only same-origin upload paths as authenticated files', () => {
+    expect(isLocalUpload('/uploads/receipts/proof.jpg')).toBe(true);
+    expect(isLocalUpload('uploads/receipts/proof.jpg')).toBe(true);
+    expect(isLocalUpload('https://cdn.example/file.pdf')).toBe(false);
+    expect(isLocalUpload('')).toBe(false);
   });
 });

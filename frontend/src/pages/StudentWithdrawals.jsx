@@ -4,7 +4,7 @@ import { CalendarDays, FileText, Paperclip, Send, XCircle } from 'lucide-react';
 import api from '../api/axios';
 import StudentPortalLayout from '../components/StudentPortalLayout';
 import RequestStatusBadge from '../components/RequestStatusBadge';
-import { authenticatedFileUrl } from '../utils/authenticatedFile';
+import { downloadUploadDocument, readErrorMessage } from '../utils/downloadDocument';
 
 const WITHDRAWAL_TYPES = [
   { value: 'TEMPORARY', label: 'Temporary (leave of absence)' },
@@ -37,6 +37,14 @@ export default function StudentWithdrawals() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const handleViewDocument = async (url) => {
+    try {
+      await downloadUploadDocument(url, 'withdrawal-supporting-document');
+    } catch (error) {
+      toast.error(await readErrorMessage(error));
+    }
+  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -221,14 +229,13 @@ export default function StudentWithdrawals() {
                     Finance clearance: <strong>{String(request.clearanceStatus || 'PENDING').replaceAll('_', ' ')}</strong>
                   </span>
                   {request.supportingDocumentUrl && (
-                    <a
-                      href={authenticatedFileUrl(request.supportingDocumentUrl)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => handleViewDocument(request.supportingDocumentUrl)}
                       className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-700 hover:bg-sky-100"
                     >
-                      <Paperclip className="h-3 w-3" /> Supporting document
-                    </a>
+                      <Paperclip className="h-3 w-3" /> Download supporting document
+                    </button>
                   )}
                 </div>
 

@@ -1,5 +1,34 @@
 // backend/src/controllers/course.controller.js
 const prisma = require('../services/prisma');
+const { instructorTeachesCourse } = require('../services/authorization.service');
+
+/**
+ * Explicit roster DTO for course responses. Academic rosters never carry
+ * payment data; emails are included only in staff/instructor projections
+ * built by callers that already authorized roster access.
+ */
+function toCourseRosterDto(enrollments, { includeEmail }) {
+  return enrollments.map((e) => ({
+    enrollmentId: e.id,
+    studentProfileId: e.student?.id ?? null,
+    studentId: e.student?.studentId ?? null,
+    name: e.student?.user?.name ?? null,
+    ...(includeEmail ? { email: e.student?.user?.institutionalEmail ?? null } : {}),
+    status: e.status,
+    grade: e.grade ?? null,
+    letterGrade: e.letterGrade ?? null,
+  }));
+}
+
+const ROSTER_INCLUDE = {
+  student: {
+    select: {
+      id: true,
+      studentId: true,
+      user: { select: { name: true, institutionalEmail: true } },
+    },
+  },
+};
 
 // ─── CREATE COURSE ───────────────────────────────────────────
 const createCourse = async (req, res) => {
@@ -97,6 +126,10 @@ const getCourses = async (req, res) => {
 };
 
 // ─── GET SINGLE COURSE ───────────────────────────────────────
+// Catalog detail is visible to authenticated users, but the enrollment
+// roster is role-split (F-13): ADMIN/REGISTRAR and the assigned instructor
+// see the full roster DTO; an enrolled student sees only their own record;
+// everyone else sees an empty roster. No payment fields are ever included.
 const getCourse = async (req, res) => {
   try {
     const { id } = req.params;
@@ -106,19 +139,9 @@ const getCourse = async (req, res) => {
       include: {
         department: { select: { name: true } },
         instructor: {
-          include: { user: { select: { name: true, institutionalEmail: true } } },
+          include: { user: { select: { name: true } } },
         },
         academicSemester: { select: { name: true } },
-        enrollment: {
-          where: { status: { in: ['ENROLLED', 'COMPLETED'] } },
-          include: {
-            student: {
-              include: {
-                user: { select: { name: true, institutionalEmail: true } },
-              },
-            },
-          },
-        },
         assignment: {
           select: { id: true, title: true, dueDate: true, totalPoints: true },
           orderBy: { dueDate: 'asc' },
@@ -134,7 +157,35 @@ const getCourse = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Course not found' });
     }
 
-    return res.status(200).json({ success: true, data: course });
+    let enrollment = [];
+    if (req.user.role === 'ADMIN' || req.user.role === 'REGISTRAR') {
+      const rows = await prisma.enrollment.findMany({
+        where: { courseId: id, status: { in: ['ENROLLED', 'COMPLETED'] } },
+        include: ROSTER_INCLUDE,
+      });
+      enrollment = toCourseRosterDto(rows, { includeEmail: true });
+    } else if (req.user.role === 'INSTRUCTOR') {
+      const { allowed } = await instructorTeachesCourse(req.user.id, id);
+      if (allowed) {
+        const rows = await prisma.enrollment.findMany({
+          where: { courseId: id, status: { in: ['ENROLLED', 'COMPLETED'] } },
+          include: ROSTER_INCLUDE,
+        });
+        enrollment = toCourseRosterDto(rows, { includeEmail: true });
+      }
+    } else if (req.user.role === 'STUDENT') {
+      const rows = await prisma.enrollment.findMany({
+        where: {
+          courseId: id,
+          status: { in: ['ENROLLED', 'COMPLETED'] },
+          student: { userId: req.user.id },
+        },
+        include: ROSTER_INCLUDE,
+      });
+      enrollment = toCourseRosterDto(rows, { includeEmail: false });
+    }
+
+    return res.status(200).json({ success: true, data: { ...course, enrollment } });
   } catch (error) {
     console.error('Get course error:', error.message);
     return res.status(500).json({ success: false, message: error.message });

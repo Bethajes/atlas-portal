@@ -471,15 +471,15 @@ const getOptimizationAnalysis = async (req, res) => {
 };
 
 // ─── GET SINGLE SECTION WITH STUDENTS ────────────────────────
+// Roster access: assigned instructor, REGISTRAR, or ADMIN only. Students
+// use /my-enrollments for their own records. The DTO never includes
+// payment data (financial status belongs to finance endpoints, F-14).
 const getSection = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Instructors can only view their own sections
-    if (req.user.role === 'INSTRUCTOR') {
-      const instructor = await prisma.instructor.findUnique({ where: { userId: req.user.id } });
-      const section = await prisma.section.findFirst({ where: { id, instructorId: instructor?.id } });
-      if (!section) return res.status(403).json({ success: false, message: 'Not authorized for this section' });
+    if (req.user.role === 'STUDENT') {
+      return res.status(403).json({ success: false, message: 'Not authorized for this section' });
     }
 
     const section = await prisma.section.findUnique({
@@ -490,15 +490,13 @@ const getSection = async (req, res) => {
         enrollments: {
           include: {
             student: {
-              include: {
+              select: {
+                id: true,
+                userId: true,
+                studentId: true,
                 user: { select: { id: true, name: true, institutionalEmail: true } },
                 department: { select: { id: true, name: true } },
                 program: { select: { id: true, name: true } },
-                studentPayments: {
-                  orderBy: { createdAt: 'desc' },
-                  take: 1,
-                  select: { status: true, isPaid: true, amount: true, createdAt: true },
-                },
               },
             },
           },
@@ -508,7 +506,38 @@ const getSection = async (req, res) => {
 
     if (!section) return res.status(404).json({ success: false, message: 'Section not found' });
 
-    return res.status(200).json({ success: true, data: section });
+    if (req.user.role === 'INSTRUCTOR') {
+      const { instructorTeachesSection } = require('../services/authorization.service');
+      const { allowed } = await instructorTeachesSection(req.user.id, section);
+      if (!allowed) return res.status(403).json({ success: false, message: 'Not authorized for this section' });
+    }
+
+    const { enrollments, ...sectionFields } = section;
+    const data = {
+      ...sectionFields,
+      enrollments: (enrollments || []).map((e) => ({
+        id: e.id,
+        studentId: e.studentId,
+        sectionId: e.sectionId,
+        status: e.status,
+        grade: e.grade ?? null,
+        letterGrade: e.letterGrade ?? null,
+        enrolledAt: e.enrolledAt,
+        student: e.student
+          ? {
+              id: e.student.id,
+              userId: e.student.userId,
+              studentId: e.student.studentId,
+              name: e.student.user?.name ?? null,
+              institutionalEmail: e.student.user?.institutionalEmail ?? null,
+              department: e.student.department ?? null,
+              program: e.student.program ?? null,
+            }
+          : null,
+      })),
+    };
+
+    return res.status(200).json({ success: true, data });
   } catch (error) {
     console.error('Get section error:', error.message);
     return res.status(500).json({ success: false, message: error.message });
@@ -670,6 +699,26 @@ const assignGrade = async (req, res) => {
       letterGrade: letterGrade || undefined,
     });
 
+    // Immutable audit trail for every grade write (old and new values).
+    await prisma.auditLog.create({
+      data: {
+        id: crypto.randomUUID(),
+        userId: req.user.id,
+        action: 'ASSIGN_SECTION_GRADE',
+        resource: 'Grade',
+        details: {
+          sectionId,
+          studentId,
+          courseId: section.courseId,
+          semesterId: section.semesterId,
+          oldScore: existing.grade ?? null,
+          oldLetterGrade: existing.letterGrade ?? null,
+          newScore: result.score,
+          newLetterGrade: result.letterGrade,
+        },
+      },
+    });
+
     if (existing.student?.userId) {
       await sendNotification(
         existing.student.userId,
@@ -719,11 +768,7 @@ const getMyStudents = async (req, res) => {
             user: { select: { id: true, name: true, institutionalEmail: true } },
             department: { select: { id: true, name: true } },
             program: { select: { id: true, name: true } },
-            studentPayments: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-              select: { status: true, isPaid: true, amount: true, createdAt: true },
-            },
+            // No studentPayments: instructors do not receive payment status.
           },
         },
       },
@@ -752,7 +797,8 @@ const getMyStudents = async (req, res) => {
         photoUrl: e.student?.photoUrl,
         department: e.student?.department,
         program: e.student?.program,
-        latestPayment: e.student?.studentPayments?.[0] || null,
+        // latestPayment intentionally omitted: payment status is restricted
+        // to finance/registrar endpoints (see AUTHORIZATION_MATRIX.md).
       },
     }));
 
@@ -877,6 +923,12 @@ const getSectionSuggestions = async (req, res) => {
 
     if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
 
+    // Students may only request suggestions for their own profile; staff
+    // (registrar/admin/instructor workflows) may query any student.
+    if (req.user.role === 'STUDENT' && student.userId !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Not authorized for this student' });
+    }
+
     // Calculate match score based on department, program, etc.
     let score = 0;
     if (section.departmentId === student.departmentId) score += 30;
@@ -904,6 +956,15 @@ const getSectionSuggestions = async (req, res) => {
 const validateSection = async (req, res) => {
   try {
     const { instructorId, schedules, semesterId, excludeSectionId } = req.body;
+
+    // Instructors may only validate their own timetable.
+    if (req.user.role === 'INSTRUCTOR') {
+      const { getInstructorForUser } = require('../services/authorization.service');
+      const instructor = await getInstructorForUser(req.user.id);
+      if (!instructor || instructorId !== instructor.id) {
+        return res.status(403).json({ success: false, message: 'Not authorized for this instructor' });
+      }
+    }
 
     const conflicts = await checkScheduleConflicts(instructorId, schedules, excludeSectionId, semesterId);
 

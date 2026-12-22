@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../api/axios';
-import { authenticatedFileUrl as fileUrl } from '../utils/authenticatedFile';
+import AuthenticatedImage from '../components/AuthenticatedImage';
 import { Mail, Building2, GraduationCap, CheckCircle2, PencilLine, Save, Bell } from 'lucide-react';
 import StudentPortalLayout from '../components/StudentPortalLayout';
 
@@ -15,7 +15,6 @@ export default function StudentProfile() {
   const [notificationPrefs, setNotificationPrefs] = useState({ inAppEnabled: true, emailEnabled: true });
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsMessage, setPrefsMessage] = useState('');
-  const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -152,17 +151,12 @@ export default function StudentProfile() {
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 mb-8">
           <div className="flex items-center gap-5">
             <div className="w-24 h-24 rounded-full bg-indigo-100 flex items-center justify-center overflow-hidden border-4 border-white shadow-sm ring-1 ring-slate-200">
-              {(profile?.photoUrl || profile?.profileImage) && !imageFailed ? (
-                <img
-                  src={fileUrl(profile.photoUrl || profile.profileImage)}
-                  alt={profile.fullName}
-                  className="w-full h-full object-cover"
-                  onError={() => setImageFailed(true)}
-                />
-              ) : null}
-              {(!(profile?.photoUrl || profile?.profileImage) || imageFailed) ? (
-                <span className="text-indigo-700 font-black text-xl">{initials}</span>
-              ) : null}
+              <AuthenticatedImage
+                src={profile?.photoUrl || profile?.profileImage}
+                alt={profile?.fullName || 'Student'}
+                className="w-full h-full object-cover"
+                fallback={<span className="text-indigo-700 font-black text-xl">{initials}</span>}
+              />
             </div>
             <div>
               <h2 className="text-2xl font-black text-slate-900">{profile?.fullName || 'Student'}</h2>

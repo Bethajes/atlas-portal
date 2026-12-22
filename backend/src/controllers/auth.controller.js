@@ -8,6 +8,7 @@ const {
 
 const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../services/email.service');
+const { sanitizeUserGraph } = require('../utils/safeUser');
 
 // The portal has used more than one institutional domain over time. Accept
 // either domain (and legacy mixed-case addresses) so existing accounts keep
@@ -122,7 +123,7 @@ const login = async (req, res) => {
       });
     }
 
-    const adminRole = user.adminRole ?? (user.role === 'ADMIN' ? 'SUPER_ADMIN' : null);
+    const adminRole = user.adminRole ?? null;
     const registrarRole = user.role === 'REGISTRAR' ? (user.registrarRole || 'SENIOR_REGISTRAR') : null;
     const accessToken = generateAccessToken(user.id, user.role, adminRole, registrarRole);
     const refreshToken = generateRefreshToken(user.id);
@@ -179,7 +180,6 @@ const getMe = async (req, res) => {
         id: true,
         name: true,
         institutionalEmail: true,
-        recoveryEmail: true,
         role: true,
         adminRole: true,
         registrarRole: true,
@@ -219,7 +219,7 @@ const getMe = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    res.status(200).json({ success: true, user });
+    res.status(200).json({ success: true, user: sanitizeUserGraph(user) });
   } catch (error) {
     console.error('❌ GET ME ERROR:', error.message);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -256,7 +256,7 @@ const refreshToken = async (req, res) => {
       });
     }
 
-    const adminRole = user.adminRole ?? (user.role === 'ADMIN' ? 'SUPER_ADMIN' : null);
+    const adminRole = user.adminRole ?? null;
     const registrarRole = user.role === 'REGISTRAR' ? (user.registrarRole || 'SENIOR_REGISTRAR') : null;
     const accessToken = generateAccessToken(user.id, user.role, adminRole, registrarRole);
 
@@ -365,7 +365,7 @@ const resetPassword = async (req, res) => {
         expiresAt: { gt: new Date() },
         used: false,
       },
-      include: { user: true },
+      include: { user: { select: { institutionalEmail: true } } },
     });
 
     if (!resetTokenRecord) {

@@ -11,6 +11,25 @@ const {
   rejectRegistration,
   RegistrationError,
 } = require('../services/registration.service');
+const {
+  DOCUMENT_CATEGORIES,
+  registerDocument,
+} = require('../services/documentAsset.service');
+const {
+  recordManualPayment,
+  reviewPayment,
+  reversePayment,
+} = require('../services/paymentSettlement.service');
+
+const sendPaymentError = (res, error, fallback) => {
+  const status = error?.statusCode || (error?.code === 'P2002' ? 409 : 500);
+  if (status >= 500) console.error(fallback, error?.message || error);
+  return res.status(status).json({
+    success: false,
+    code: error?.code || null,
+    message: status >= 500 ? fallback : error.message,
+  });
+};
 
 const normalizeNamePart = (value = '') =>
   value.toLowerCase().replace(/\s+/g, '').replace(/[^a-z]/g, '');
@@ -249,157 +268,110 @@ const recordPayment = async (req, res) => {
   try {
     const { invoiceId, amount, paymentMethod, transactionRef, notes } = req.body;
 
-    // Get invoice
-    const invoice = await prisma.invoice.findUnique({
-      where: { id: invoiceId },
-      include: { student: true },
+    const result = await recordManualPayment({
+      invoiceId,
+      amount,
+      paymentMethod,
+      transactionRef,
+      notes,
+      actor: req.user,
+      ipAddress: req.ip,
     });
-
-    if (!invoice) {
-      return res.status(404).json({
-        success: false,
-        message: 'Invoice not found',
-      });
-    }
-
-    // Generate receipt number
-    const receiptNumber = `RCP-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
-
-    // Create payment
-    const payment = await prisma.payment.create({
-      data: {
-        invoiceId,
-        studentId: invoice.studentId,
-        amount,
-        paymentMethod: paymentMethod || 'CASH',
-        referenceNumber: `REG-${Date.now()}`,
-        receiptNumber,
-        status: 'SUCCESSFUL',
-        paymentDate: new Date(),
-        verifiedAt: new Date(),
-        verifiedBy: req.user.id,
-        notes,
-        updatedAt: new Date(),
-      },
-    });
-
-    // Update invoice
-    const paidAmount = invoice.paidAmount + amount;
-    const dueAmount = invoice.totalAmount - paidAmount;
-    
-    let status = 'PENDING';
-    if (dueAmount <= 0) status = 'SUCCESSFUL';
-
-    await prisma.invoice.update({
-      where: { id: invoiceId },
-      data: {
-        paidAmount,
-        dueAmount,
-        status,
-      },
-    });
-
-    // Update student registration payment status if fully paid
-    if (status === 'SUCCESSFUL') {
-      await prisma.semesterRegistration.updateMany({
-        where: {
-          studentId: invoice.studentId,
-          semesterId: invoice.semesterId,
-        },
-        data: { isPaid: true },
-      });
-    }
-
-    await sendNotification(
-      invoice.student.userId,
-      'Payment Recorded',
-      `Your payment of ETB ${amount} was recorded (receipt ${receiptNumber}) for invoice ${invoice.invoiceNumber}.`,
-      'SUCCESS',
-      { link: '/payment' },
-    );
 
     res.status(201).json({
       success: true,
-      data: payment,
-      receiptNumber,
+      data: result.payment,
+      receiptNumber: result.payment.receiptNumber,
+      invoice: {
+        id: result.invoice.id,
+        invoiceNumber: result.invoice.invoiceNumber,
+        paidAmount: result.invoice.paidAmount,
+        dueAmount: result.invoice.dueAmount,
+        status: result.invoice.status,
+      },
     });
   } catch (error) {
-    console.error('Record payment error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error while recording payment',
-    });
+    console.error('Record payment error:', error.message);
+    return sendPaymentError(res, error, 'Server error while recording payment');
   }
 };
 
 /**
- * @desc    Verify student payment proof
+ * @desc    Verify or reject student payment evidence
  * @route   PUT /api/registrar/payments/:id/verify
- * @access  Private (Registrar, Admin)
+ * @access  Private (Registrar finance / Admin)
  */
 const verifyPaymentProof = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, notes } = req.body;
+    const { status, decision, notes, reason } = req.body;
+    const rawDecision = String(decision || status || '').toUpperCase();
+    const normalizedDecision = ['APPROVED', 'VERIFIED', 'SUCCESS', 'SUCCESSFUL'].includes(
+      rawDecision
+    )
+      ? 'VERIFIED'
+      : ['REJECTED', 'REJECT', 'FAILED'].includes(rawDecision)
+        ? 'REJECTED'
+        : null;
 
-    const payment = await prisma.payment.update({
-      where: { id },
-      data: {
-        status: status === 'APPROVED' ? 'SUCCESSFUL' : 'FAILED',
-        verifiedAt: status === 'APPROVED' ? new Date() : null,
-        verifiedBy: req.user.id,
-        notes: notes || null,
-        updatedAt: new Date(),
-      },
-      include: {
-        invoice: true,
-        student: { include: { user: { select: { name: true } } } },
-      },
-    });
-
-    if (status === 'APPROVED') {
-      // Update invoice
-      await prisma.invoice.update({
-        where: { id: payment.invoiceId },
-        data: {
-          paidAmount: payment.amount,
-          dueAmount: 0,
-          status: 'SUCCESSFUL',
-          updatedAt: new Date(),
-        },
-      });
-
-      // Update registration
-      await prisma.semesterRegistration.updateMany({
-        where: {
-          studentId: payment.studentId,
-          semesterId: payment.invoice.semesterId,
-        },
-        data: { isPaid: true },
+    if (!normalizedDecision) {
+      return res.status(400).json({
+        success: false,
+        message: 'decision must be VERIFIED or REJECTED',
       });
     }
 
-    await sendNotification(
-      payment.student?.userId,
-      status === 'APPROVED' ? 'Payment Verified' : 'Payment Rejected',
-      status === 'APPROVED'
-        ? `Your payment of ETB ${payment.amount} for invoice ${payment.invoice.invoiceNumber} has been verified. Thank you.`
-        : `Your payment proof for invoice ${payment.invoice.invoiceNumber} was rejected.${notes ? ` Reason: ${notes}` : ''} Please contact the registrar's office.`,
-      status === 'APPROVED' ? 'SUCCESS' : 'WARNING',
-      { link: '/payment' },
-    );
+    const result = await reviewPayment({
+      paymentId: id,
+      decision: normalizedDecision,
+      notes: notes ?? reason,
+      actor: req.user,
+      ipAddress: req.ip,
+    });
 
     res.status(200).json({
       success: true,
-      message: `Payment ${status.toLowerCase()} successfully`,
-      data: payment,
+      message:
+        normalizedDecision === 'VERIFIED'
+          ? 'Payment verified successfully'
+          : 'Payment rejected successfully',
+      data: {
+        payment: result.payment,
+        invoice: result.invoice,
+      },
     });
   } catch (error) {
     console.error('Verify payment proof error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error while verifying payment proof',
+    return sendPaymentError(res, error, 'Server error while verifying payment proof');
+  }
+};
+
+/**
+ * @desc    Reverse a previously verified payment (auditable, no deletion)
+ * @route   POST /api/registrar/payments/:id/reverse
+ * @access  Private (Registrar finance / Admin)
+ */
+const reversePaymentProof = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await reversePayment({
+      paymentId: id,
+      reason: req.body?.reason ?? req.body?.notes,
+      actor: req.user,
+      ipAddress: req.ip,
     });
+
+    res.status(200).json({
+      success: true,
+      message: 'Payment reversed and invoice balance restored',
+      data: {
+        payment: result.payment,
+        invoice: result.invoice,
+      },
+    });
+  } catch (error) {
+    console.error('Reverse payment error:', error);
+    return sendPaymentError(res, error, 'Server error while reversing payment');
   }
 };
 
@@ -631,6 +603,46 @@ const submitApplication = async (req, res) => {
         academicSemester: { select: { name: true } },
       },
     });
+
+    // Register uploaded files before responding so /uploads can authorize them.
+    try {
+      await Promise.all([
+        photoUrl && registerDocument({
+          storagePath: photoUrl,
+          category: DOCUMENT_CATEGORIES.ADMISSION_DOCUMENT,
+          subCategory: 'PHOTO',
+          admissionId: application.id,
+          entityType: 'AdmissionApplication',
+          entityId: application.id,
+          mimeType: files.photo?.[0]?.mimetype,
+          sizeBytes: files.photo?.[0]?.size,
+        }),
+        transcriptUrl && registerDocument({
+          storagePath: transcriptUrl,
+          category: DOCUMENT_CATEGORIES.ADMISSION_DOCUMENT,
+          subCategory: 'TRANSCRIPT',
+          admissionId: application.id,
+          entityType: 'AdmissionApplication',
+          entityId: application.id,
+          mimeType: files.transcript?.[0]?.mimetype,
+          sizeBytes: files.transcript?.[0]?.size,
+        }),
+        idDocumentUrl && registerDocument({
+          storagePath: idDocumentUrl,
+          category: DOCUMENT_CATEGORIES.ADMISSION_DOCUMENT,
+          subCategory: 'ID_DOCUMENT',
+          admissionId: application.id,
+          entityType: 'AdmissionApplication',
+          entityId: application.id,
+          mimeType: files.idDocument?.[0]?.mimetype,
+          sizeBytes: files.idDocument?.[0]?.size,
+        }),
+      ].filter(Boolean));
+    } catch (documentError) {
+      // Fail closed for the files (they stay unregistered and therefore
+      // inaccessible) without losing the submitted application.
+      console.error('Admission document registration failed:', documentError.message);
+    }
 
     const reviewers = await prisma.user.findMany({
       where: { role: { in: ['ADMIN', 'REGISTRAR'] } },
@@ -900,6 +912,53 @@ const processApplication = async (req, res) => {
         success: false,
         message: 'Could not create the student account. Please retry.',
       });
+    }
+
+    // Transfer admission-document ownership to the newly created student
+    // account. Registrar access continues to work through admissionId.
+    try {
+      await prisma.documentAsset.updateMany({
+        where: { admissionId: application.id },
+        data: {
+          ownerUserId: outcome.student.userId,
+          studentId: outcome.student.id,
+        },
+      });
+      const documents = application.documents || {};
+      await Promise.all([
+        documents.photoUrl && registerDocument({
+          storagePath: documents.photoUrl,
+          category: DOCUMENT_CATEGORIES.ADMISSION_DOCUMENT,
+          subCategory: 'PHOTO',
+          ownerUserId: outcome.student.userId,
+          studentId: outcome.student.id,
+          admissionId: application.id,
+          entityType: 'AdmissionApplication',
+          entityId: application.id,
+        }),
+        documents.transcriptUrl && registerDocument({
+          storagePath: documents.transcriptUrl,
+          category: DOCUMENT_CATEGORIES.ADMISSION_DOCUMENT,
+          subCategory: 'TRANSCRIPT',
+          ownerUserId: outcome.student.userId,
+          studentId: outcome.student.id,
+          admissionId: application.id,
+          entityType: 'AdmissionApplication',
+          entityId: application.id,
+        }),
+        documents.idDocumentUrl && registerDocument({
+          storagePath: documents.idDocumentUrl,
+          category: DOCUMENT_CATEGORIES.ADMISSION_DOCUMENT,
+          subCategory: 'ID_DOCUMENT',
+          ownerUserId: outcome.student.userId,
+          studentId: outcome.student.id,
+          admissionId: application.id,
+          entityType: 'AdmissionApplication',
+          entityId: application.id,
+        }),
+      ].filter(Boolean));
+    } catch (documentError) {
+      console.error('Admission ownership update failed:', documentError.message);
     }
 
     await logAction(req.user.id, 'ACCEPT_ADMISSION', 'AdmissionApplication', {
@@ -1257,6 +1316,7 @@ module.exports = {
   generateInvoice,
   recordPayment,
   verifyPaymentProof,
+  reversePaymentProof,
   getPendingRegistrations,
   updateRegistrationStatus,
   approveRegistrationWithCourses,

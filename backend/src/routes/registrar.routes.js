@@ -7,6 +7,7 @@ const {
   generateInvoice,
   recordPayment,
   verifyPaymentProof,
+  reversePaymentProof,
   getPendingRegistrations,
   updateRegistrationStatus,
   approveRegistrationWithCourses,
@@ -108,6 +109,7 @@ router.post('/fee-structures', requireRegistrarPermission('finance.manage'), cre
 router.post('/invoices/generate', requireRegistrarPermission('finance.manage'), generateInvoice);
 router.post('/payments', requireRegistrarPermission('finance.manage'), recordPayment);
 router.put('/payments/:id/verify', requireRegistrarPermission('finance.manage'), verifyPaymentProof);
+router.post('/payments/:id/reverse', requireRegistrarPermission('finance.manage'), reversePaymentProof);
 
 // Registration management
 router.get('/registrations/pending', requireRegistrarPermission('registrations.view'), getPendingRegistrations);

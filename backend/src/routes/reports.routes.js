@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticateToken, authorizeRoles } = require('../middleware/auth.middleware');
+const { requireRegistrarPermission } = require('../middleware/registrarPermission.middleware');
 const {
   getReportSummary,
   getEnrollmentReport,
@@ -13,11 +14,13 @@ const {
 router.use(authenticateToken);
 router.use(authorizeRoles('ADMIN', 'REGISTRAR'));
 
-router.get('/summary', getReportSummary);
-router.get('/enrollments', getEnrollmentReport);
-router.get('/students', getStudentReport);
-router.get('/admissions', getAdmissionsReport);
-router.get('/finance', getFinanceReport);
-router.get('/grades', getGradesReport);
+// Per-report granular permissions (F-31): role alone is not sufficient.
+// ADMIN passes every check in requireRegistrarPermission.
+router.get('/summary', requireRegistrarPermission('dashboard.view'), getReportSummary);
+router.get('/enrollments', requireRegistrarPermission('registrations.view'), getEnrollmentReport);
+router.get('/students', requireRegistrarPermission('students.view'), getStudentReport);
+router.get('/admissions', requireRegistrarPermission('admissions.view'), getAdmissionsReport);
+router.get('/finance', requireRegistrarPermission('finance.view'), getFinanceReport);
+router.get('/grades', requireRegistrarPermission('students.view'), getGradesReport);
 
 module.exports = router;

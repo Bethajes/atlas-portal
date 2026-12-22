@@ -61,7 +61,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/dashboard/department-head" element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={['INSTRUCTOR', 'ADMIN']}>
               <DepartmentHeadDashboard />
             </ProtectedRoute>
           } />

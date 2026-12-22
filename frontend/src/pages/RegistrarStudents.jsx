@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
-import { authenticatedFileUrl } from '../utils/authenticatedFile';
+import AuthenticatedImage from '../components/AuthenticatedImage';
 import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
 import { 
   Users, 
@@ -178,11 +178,12 @@ const RegistrarStudents = () => {
                 >
                   <div className="flex items-center gap-4">
                     <div className="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center overflow-hidden border border-gray-100 shadow-sm">
-                      {student.user?.profileImage ? (
-                        <img src={authenticatedFileUrl(student.user.profileImage)} alt="profile" className="w-full h-full object-cover" />
-                      ) : (
-                        <User className="w-6 h-6 text-gray-300" />
-                      )}
+                      <AuthenticatedImage
+                        src={student.user?.profileImage}
+                        alt={student.user?.name || 'Student'}
+                        className="w-full h-full object-cover"
+                        fallback={<User className="w-6 h-6 text-gray-300" />}
+                      />
                     </div>
                     <div className="flex-1">
                       <h3 className="font-bold text-gray-900 group-hover:text-brand-600 transition truncate">{student.user?.name}</h3>
@@ -203,11 +204,12 @@ const RegistrarStudents = () => {
                 <div className="bg-gradient-to-r from-blue-700 to-indigo-800 p-8 text-white">
                   <div className="flex flex-col md:flex-row md:items-center gap-8">
                     <div className="w-24 h-24 rounded-3xl bg-white/20 backdrop-blur-md border-2 border-white/30 overflow-hidden shadow-2xl flex-shrink-0">
-                      {selectedStudent.user?.profileImage ? (
-                        <img src={authenticatedFileUrl(selectedStudent.user.profileImage)} alt="profile" className="w-full h-full object-cover" />
-                      ) : (
-                        <User className="w-12 h-12 text-white/50 mx-auto mt-6" />
-                      )}
+                      <AuthenticatedImage
+                        src={selectedStudent.user?.profileImage}
+                        alt={selectedStudent.user?.name || 'Student'}
+                        className="w-full h-full object-cover"
+                        fallback={<User className="w-12 h-12 text-white/50 mx-auto mt-6" />}
+                      />
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center gap-3 mb-2">

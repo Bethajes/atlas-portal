@@ -29,7 +29,7 @@ export default function ChapaPaymentPage() {
     setProcessing(true);
     pollingRef.current = setInterval(async () => {
       try {
-        const res = await api.get(`/pay/status/${ref}`);
+        const res = await api.get(`/payments/chapa/status/${ref}`);
         if (res.data.success) {
           setPaymentStatus(res.data.status);
           if (res.data.status === 'SUCCESS' || res.data.status === 'FAILED') {
@@ -54,7 +54,7 @@ export default function ChapaPaymentPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await api.post('/pay/initialize', { amount });
+      const res = await api.post('/payments/initialize', { amount });
       if (res.data.success && res.data.checkout_url) {
         setTxRef(res.data.tx_ref);
         // Redirect to Chapa
