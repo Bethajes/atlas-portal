@@ -224,7 +224,23 @@ async function reviewCourseChangeRequest({ requestId, reviewerId, status, review
   if (!['APPROVED', 'REJECTED'].includes(normalized)) throw new RequestError('Status must be APPROVED or REJECTED', 400);
   const existing = await prisma.courseChangeRequest.findUnique({
     where: { id: requestId },
-    include: { student: { include: { user: true } }, course: true, semester: true },
+    include: {
+      student: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              institutionalEmail: true,
+              role: true,
+              profileImage: true,
+            },
+          },
+        },
+      },
+      course: true,
+      semester: true,
+    },
   });
   if (!existing) throw new RequestError('Course change request not found', 404);
   if (existing.status !== 'PENDING') return existing;

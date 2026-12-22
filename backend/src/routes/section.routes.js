@@ -44,6 +44,6 @@ router.put('/:sectionId/students/:studentId/grade', authenticateToken, authorize
 router.post('/:id/smart-assign', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR'), smartAssign);
 router.post('/bulk/assign', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR'), bulkAssignStudents);
 router.get('/:id/suggestions', authenticateToken, getSectionSuggestions);
-router.post('/validate', authenticateToken, validateSection);
+router.post('/validate', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR', 'INSTRUCTOR'), validateSection);
 
 module.exports = router;

@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import { ArrowLeft, CheckCircle2, FileText, RefreshCw, Wallet, XCircle } from 'lucide-react';
 import api from '../api/axios';
 import RequestStatusBadge from '../components/RequestStatusBadge';
-import { authenticatedFileUrl } from '../utils/authenticatedFile';
+import { downloadUploadDocument, readErrorMessage } from '../utils/downloadDocument';
 
 const STATUS_FILTERS = ['ALL', 'PENDING', 'CLEARANCE_PENDING', 'UNDER_REVIEW', 'COMPLETED', 'REJECTED', 'CANCELLED'];
 
@@ -39,6 +39,15 @@ export default function RegistrarWithdrawals() {
     () => requests.find((row) => row.id === selectedId) || null,
     [requests, selectedId],
   );
+
+  const handleViewDocument = async () => {
+    if (!selected?.supportingDocumentUrl) return;
+    try {
+      await downloadUploadDocument(selected.supportingDocumentUrl, 'withdrawal-supporting-document');
+    } catch (error) {
+      toast.error(await readErrorMessage(error));
+    }
+  };
 
   const act = async (path, body, message) => {
     if (!selected) return;
@@ -153,14 +162,13 @@ export default function RegistrarWithdrawals() {
                   </div>
 
                   {selected.supportingDocumentUrl && (
-                    <a
-                      href={authenticatedFileUrl(selected.supportingDocumentUrl)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={handleViewDocument}
                       className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700 hover:bg-sky-100"
                     >
-                      <FileText className="h-3.5 w-3.5" /> View supporting document
-                    </a>
+                      <FileText className="h-3.5 w-3.5" /> Download supporting document
+                    </button>
                   )}
                 </div>
 

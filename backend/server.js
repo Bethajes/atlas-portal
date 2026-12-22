@@ -1,15 +1,27 @@
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
-const fs = require('fs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
+// Fail closed in staging/production: refuse to boot with missing or
+// placeholder secrets instead of running in a silently broken state.
+const { assertServerStartupEnvironment } = require('./src/config/environment');
+let APP_ENV;
+try {
+  APP_ENV = assertServerStartupEnvironment(process.env);
+} catch (error) {
+  console.error(`Refusing to start: ${error.message}`);
+  process.exit(1);
+}
+const IS_SECURE_ENV = APP_ENV === 'production' || APP_ENV === 'staging';
+const IS_PRODUCTION = APP_ENV === 'production';
+
 const { authenticateToken } = require('./src/middleware/auth.middleware');
+const { serveDocumentAsset } = require('./src/middleware/uploads.middleware');
 
 const app = express();
 app.disable('x-powered-by');
-if (process.env.NODE_ENV === 'production') {
+if (IS_SECURE_ENV) {
   app.set('trust proxy', 1);
 }
 // 1. Import ALL routes at the top
@@ -80,43 +92,25 @@ app.use(
     credentials: true, // Recommended for Auth/JWT cookies
   })
 );
-app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '1mb' }));
+// Webhook signatures must be computed over the exact received bytes. Keeping
+// the raw buffer avoids the parsed/re-serialized JSON mismatch that makes
+// signatures unreliable.
+app.use(
+  express.json({
+    limit: process.env.JSON_BODY_LIMIT || '1mb',
+    verify: (req, res, buf) => {
+      if (buf && buf.length) req.rawBody = Buffer.from(buf);
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || '1mb' }));
 
 // Authenticated file access (replaces public static uploads).
-const UPLOADS_ROOT = path.join(__dirname, 'uploads');
-const authenticateTokenOrQuery = (req, res, next) => {
-  if (!req.headers.authorization && req.query?.token) {
-    req.headers.authorization = `Bearer ${String(req.query.token)}`;
-  }
-  return authenticateToken(req, res, next);
-};
-app.use('/uploads', authenticateTokenOrQuery, (req, res) => {
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    return res.status(405).json({ success: false, message: 'Method not allowed' });
-  }
-  let raw;
-  try {
-    raw = decodeURIComponent(req.path || '');
-  } catch {
-    return res.status(400).json({ success: false, message: 'Invalid file path' });
-  }
-  const normalized = path.normalize(raw).replace(/^(\.\.[/\\])+/, '');
-  const resolved = path.resolve(UPLOADS_ROOT, '.' + normalized);
-  if (resolved !== UPLOADS_ROOT && !resolved.startsWith(UPLOADS_ROOT + path.sep)) {
-    return res.status(400).json({ success: false, message: 'Invalid file path' });
-  }
-  fs.stat(resolved, (err, stat) => {
-    if (err || !stat.isFile()) {
-      return res.status(404).json({ success: false, message: 'File not found' });
-    }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    return res.sendFile(resolved);
-  });
-});
+// Tokens are accepted only from the Authorization header; ?token= is ignored
+// so credentials never leak through URLs, history, referrers, or logs.
+app.use('/uploads', authenticateToken, serveDocumentAsset);
 app.use((req, res, next) => {
-  if (process.env.NODE_ENV === 'production') {
+  if (IS_SECURE_ENV) {
     // In production: log errors only (done in global error handler)
     return next();
   }
@@ -141,7 +135,6 @@ app.use('/api/courses', courseRoutes);
 app.use('/api/assignments', assignmentRoutes);
 app.use('/api/department-head', departmentHeadRoutes);
 app.use('/api/payments', paymentRoutes);
-app.use('/api/pay', paymentRoutes);
 app.use('/api/webhooks', paymentRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/registration', registrationRoutes);
@@ -176,7 +169,7 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
   const isCorsError = typeof err.message === 'string' && err.message.startsWith('CORS blocked');
   const status = isCorsError ? 403 : (err.status || 500);
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction = IS_SECURE_ENV;
   const message = status >= 500 && isProduction
     ? 'Something went wrong on the server'
     : (err.message || 'Something went wrong on the server');
@@ -198,7 +191,7 @@ const PORT = process.env.PORT || 5000;
 const HOST = '0.0.0.0';
 
 const server = app.listen(PORT, HOST, () => {
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction = IS_PRODUCTION;
   if (isProduction) {
     console.log(`🚀 Server running on port ${PORT}`);
   } else {

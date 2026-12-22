@@ -1,32 +1,8 @@
-const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcryptjs');
-
-const prisma = new PrismaClient();
-
-async function testLogin() {
-  try {
-    const email = 'admin@atlas.edu.et';
-    const password = 'admin123';
-    
-    const user = await prisma.user.findUnique({
-      where: { institutionalEmail: email },
-    });
-    
-    if (!user) {
-      console.log('❌ User not found');
-      return;
-    }
-    
-    console.log('✅ User found:', user.institutionalEmail);
-    
-    const isValid = await bcrypt.compare(password, user.password);
-    console.log('🔐 Password valid:', isValid ? 'YES' : 'NO');
-    
-  } catch (error) {
-    console.error('❌ Error:', error.message);
-  } finally {
-    await prisma.$disconnect();
-  }
-}
-
-testLogin();
+#!/usr/bin/env node
+/**
+ * DEPRECATED - disabled. This legacy probe contained a hardcoded admin
+ * password. Use the test suite (npm test) or log in through the API with
+ * credentials supplied via the environment.
+ */
+console.error('test-login.js is disabled: it contained hardcoded credentials.');
+process.exit(1);

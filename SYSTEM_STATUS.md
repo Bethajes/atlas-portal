@@ -25,20 +25,18 @@ registrar sub-roles and permissions.
 
 ---
 
-## 🔐 TEST CREDENTIALS (seeded demo data)
+## 🔐 CREDENTIALS — NO PUBLISHED DEFAULTS
 
-All seeded accounts use the legacy demo domain and password `Test123!`:
-
-| Role | Email |
-|---|---|
-| Admin | `admin@atlas.edu` |
-| Registrar | `registrar@atlas.edu` |
-| Registrar 2 | `registrar2@atlas.edu` |
-| Instructor | `instructor@atlas.edu` |
-| Student | `student@atlas.edu` |
+No passwords are documented in this repository. Demo accounts exist only in
+development/test and only when an operator explicitly runs
+`npm run seed:demo` with a strong `SEED_DEMO_PASSWORD` from the environment;
+the seed refuses to run in staging/production and never overwrites existing
+passwords. Production administrators are provisioned separately with
+`npm run admin:bootstrap`. See `DEPLOYMENT.md`.
 
 Accounts created through the admission workflow receive an institutional address
-on the canonical domain, e.g. `first.father@ngu.edu.et`.
+on the canonical domain, e.g. `first.father@ngu.edu.et`, with a temporary
+password shown once to the registrar and changed at first login.
 
 ---
 
@@ -325,7 +323,7 @@ No historical records were deleted or rewritten by these migrations.
 cd backend
 npm run dev        # API on http://localhost:5000
 npm test           # 85 node:test tests
-npm run seed       # demo data + default policy settings
+SEED_DEMO_PASSWORD="<strong local password>" npm run seed:demo   # dev/test only; see DEPLOYMENT.md
 
 cd ../frontend
 npm run dev        # Vite dev server
@@ -339,7 +337,10 @@ To inspect data: `cd backend && npx prisma studio`.
 
 ## ⚠️ NOTES AND NEXT PHASES
 
-- `npm run seed` upserts demo records; do not run it against production data.
+- `npm run seed:demo` is development/test-only, requires `SEED_DEMO_PASSWORD`,
+  and never overwrites existing accounts. Production deploys run migrations
+  only (`prisma migrate deploy`); see `DEPLOYMENT.md` for bootstrap, rotation,
+  backup, and rollback procedures.
 - Optional property tests listed in `.kiro/specs/sis-lifecycle/tasks.md` are
   being tracked separately; the current suite uses focused unit tests.
 - Remaining master-prompt scope (later phases): warnings/exit exams, reporting,

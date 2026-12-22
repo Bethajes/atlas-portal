@@ -1,5 +1,23 @@
 const prisma = require('../services/prisma');
 const asyncHandler = require('../utils/asyncHandler');
+const {
+  getRegistrarPermissionMatrix,
+  effectiveRegistrarRole,
+  hasRegistrarPermission,
+} = require('../services/settings.service');
+
+/**
+ * Whether this actor may see finance figures inside mixed reports.
+ * ADMIN always may; registrars need the finance.view permission (the
+ * route-level checks already enforce the report's own permission, this
+ * additionally strips finance fields from non-finance reports).
+ */
+async function actorCanViewFinance(req) {
+  if (req.user.role === 'ADMIN') return true;
+  if (req.user.role !== 'REGISTRAR') return false;
+  const matrix = await getRegistrarPermissionMatrix();
+  return hasRegistrarPermission(matrix, effectiveRegistrarRole(req.user), 'finance.view');
+}
 
 function csvEscape(value) {
   if (value === null || value === undefined) return '';
@@ -69,21 +87,28 @@ const getReportSummary = asyncHandler(async (req, res) => {
     safe('finance.paymentAggregate', () => prisma.payment.aggregate({ where: { status: 'APPROVED' }, _sum: { amount: true }, _count: true }), { _sum: {}, _count: 0 }),
   ]);
 
+  // Finance aggregates are stripped unless the actor holds finance.view.
+  const canViewFinance = await actorCanViewFinance(req);
+
   return res.status(200).json({
     success: true,
     data: {
       students: { total: students, active: activeStudents, graduated: graduatedStudents, probation: probationStudents },
       admissions: { total: applications, pending: pendingApplications },
       registrations: { total: registrations, pending: pendingRegistrations },
-      finance: {
-        invoices: invoices,
-        unpaidInvoices,
-        totalInvoiced: paidAgg._sum.totalAmount || 0,
-        totalPaid: paidAgg._sum.paidAmount || 0,
-        totalDue: paidAgg._sum.dueAmount || 0,
-        approvedPayments: dueAgg._count || 0,
-        approvedPaymentAmount: dueAgg._sum.amount || 0,
-      },
+      ...(canViewFinance
+        ? {
+            finance: {
+              invoices: invoices,
+              unpaidInvoices,
+              totalInvoiced: paidAgg._sum.totalAmount || 0,
+              totalPaid: paidAgg._sum.paidAmount || 0,
+              totalDue: paidAgg._sum.dueAmount || 0,
+              approvedPayments: dueAgg._count || 0,
+              approvedPaymentAmount: dueAgg._sum.amount || 0,
+            },
+          }
+        : {}),
       academic: { activeWarnings: warningsActive, exitExamPassed, exitExamFailed },
       generatedAt: new Date().toISOString(),
     },
@@ -107,6 +132,8 @@ const getEnrollmentReport = asyncHandler(async (req, res) => {
     take: 1000,
   });
 
+  const canViewFinance = await actorCanViewFinance(req);
+
   const data = rows.map((r) => ({
     semester: r.academicSemester?.name || '',
     studentId: r.student?.studentId || '',
@@ -117,7 +144,8 @@ const getEnrollmentReport = asyncHandler(async (req, res) => {
     status: r.status,
     totalCredits: r.totalCredits,
     courses: r._count.registrationCourse,
-    isPaid: r.isPaid ? 'YES' : 'NO',
+    // isPaid is a finance field: only finance.view holders receive it.
+    isPaid: canViewFinance ? (r.isPaid ? 'YES' : 'NO') : '',
     registrationDate: r.registrationDate?.toISOString().slice(0, 10) || '',
   }));
 

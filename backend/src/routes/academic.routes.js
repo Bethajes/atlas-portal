@@ -75,8 +75,8 @@ router.post('/students', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR')
 router.get('/students/:id', authenticateToken, getStudentProfile);
 
 // ── Instructors ────────────────────────────────────────────
-router.get('/instructors', authenticateToken, getInstructors);
+router.get('/instructors', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR', 'INSTRUCTOR'), getInstructors);
 router.post('/instructors', authenticateToken, authorizeRoles('ADMIN'), createInstructorProfile);
-router.get('/instructors/:id/schedule', authenticateToken, getInstructorSchedule);
+router.get('/instructors/:id/schedule', authenticateToken, authorizeRoles('ADMIN', 'REGISTRAR', 'INSTRUCTOR'), getInstructorSchedule);
 
 module.exports = router;

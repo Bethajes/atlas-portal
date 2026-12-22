@@ -1,30 +1,55 @@
+/**
+ * Development/test demo seed.
+ *
+ * SAFETY: This file must never run in staging/production. The guard below
+ * runs before the Prisma client is constructed and before any database
+ * write, requires an explicit APP_ENV/NODE_ENV of "development" or "test",
+ * and requires a strong SEED_DEMO_PASSWORD from the environment. There is
+ * no default or hardcoded password. Users are created only if missing
+ * (see seedSupport.js) - existing passwords are never overwritten.
+ */
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+
+const { assertDemoSeedAllowed } = require('../src/config/environment');
+let demoPassword;
+try {
+  demoPassword = assertDemoSeedAllowed(process.env);
+} catch (error) {
+  console.error(`Refusing to seed demo data: ${error.message}`);
+  process.exit(1);
+}
+
 const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { calculateGPA } = require('../src/utils/gpa');
+const { hashPassword } = require('../src/utils/hash');
+const { ensureSeedUser } = require('./seedSupport');
 
 const prisma = new PrismaClient();
 
 // ─── helpers ─────────────────────────────────────────────────
 const uid  = () => crypto.randomUUID();
 const now  = () => new Date();
-const hash = (pw) => bcrypt.hash(pw, 10);
+const hash = (pw) => hashPassword(pw);
 
-async function upsertUser(email, name, role, pw, extra = {}) {
-  return prisma.user.upsert({
-    where:  { institutionalEmail: email },
-    update: { password: pw, emailVerified: true, ...extra },
-    create: {
-      id: uid(), name, institutionalEmail: email,
-      password: pw, role, emailVerified: true,
-      isFirstLogin: false, updatedAt: now(),
-      ...extra,
-    },
+/**
+ * Create a demo user only if it does not already exist. Existing accounts
+ * (including their passwords and roles) are returned untouched.
+ */
+async function ensureUser(email, name, role, pw, extra = {}) {
+  const { user } = await ensureSeedUser(prisma, {
+    email,
+    name,
+    role,
+    passwordHash: pw,
+    extra: { updatedAt: now(), ...extra },
   });
+  return user;
 }
 
 async function main() {
-  const pw   = await hash('Test123!');
+  const pw   = await hash(demoPassword);
   const year = new Date().getFullYear();
 
   // ══════════════════════════════════════════════════════════════
@@ -139,9 +164,9 @@ async function main() {
   // 4. SYSTEM USERS  (admin, registrar, dean)
   // ══════════════════════════════════════════════════════════════
   console.log('Seeding system users...');
-  await upsertUser('admin@atlas.edu',         'Admin User',           'ADMIN',      pw, { adminRole: 'SUPER_ADMIN' });
-  await upsertUser('registrar@atlas.edu',     'Sara Registrar',       'REGISTRAR',  pw, { registrarRole: 'SENIOR_REGISTRAR' });
-  await upsertUser('registrar2@atlas.edu',    'Mekdes Registrar',     'REGISTRAR',  pw, { registrarRole: 'SENIOR_REGISTRAR' });
+  await ensureUser('admin@atlas.edu',         'Admin User',           'ADMIN',      pw, { adminRole: 'SUPER_ADMIN' });
+  await ensureUser('registrar@atlas.edu',     'Sara Registrar',       'REGISTRAR',  pw, { registrarRole: 'SENIOR_REGISTRAR' });
+  await ensureUser('registrar2@atlas.edu',    'Mekdes Registrar',     'REGISTRAR',  pw, { registrarRole: 'SENIOR_REGISTRAR' });
   console.log('  ✓ admin, 2 registrars');
 
   // ══════════════════════════════════════════════════════════════
@@ -179,7 +204,7 @@ async function main() {
 
   const instructors = {};
   for (const ins of instructorData) {
-    const user = await upsertUser(ins.email, ins.name, 'INSTRUCTOR', pw);
+    const user = await ensureUser(ins.email, ins.name, 'INSTRUCTOR', pw);
     let profile  = await prisma.instructor.findUnique({ where: { userId: user.id } });
     if (!profile) {
       const byEmpId = await prisma.instructor.findUnique({ where: { employeeId: ins.empId } });
@@ -464,7 +489,7 @@ async function main() {
 
   const students = {};
   for (const s of studentData) {
-    const user    = await upsertUser(s.email, s.name, 'STUDENT', pw);
+    const user    = await ensureUser(s.email, s.name, 'STUDENT', pw);
     let profile   = await prisma.student.findUnique({ where: { userId: user.id } });
     if (!profile) {
       const gpaByYear = { 1: 0.0, 2: 3.1, 3: 3.4 };
@@ -837,8 +862,8 @@ async function main() {
   }
 
   // Instructor
-  const mktInstructor1 = await upsertUser('dr.tigist.mkt@atlas.edu', 'Dr. Tigist Bekele', 'INSTRUCTOR', pw);
-  const mktInstructor2 = await upsertUser('dr.samuel.mkt@atlas.edu', 'Dr. Samuel Haile',  'INSTRUCTOR', pw);
+  const mktInstructor1 = await ensureUser('dr.tigist.mkt@atlas.edu', 'Dr. Tigist Bekele', 'INSTRUCTOR', pw);
+  const mktInstructor2 = await ensureUser('dr.samuel.mkt@atlas.edu', 'Dr. Samuel Haile',  'INSTRUCTOR', pw);
   for (const [u, empId] of [[mktInstructor1, 'MKT001'], [mktInstructor2, 'MKT002']]) {
     const exists = await prisma.instructor.findUnique({ where: { userId: u.id } });
     if (!exists) {
@@ -949,7 +974,7 @@ async function main() {
   }
 
   // Sample Marketing student
-  const mktStudentUser = await upsertUser('amira.hassan@atlas.edu.et', 'Amira Hassan', 'STUDENT', pw);
+  const mktStudentUser = await ensureUser('amira.hassan@atlas.edu.et', 'Amira Hassan', 'STUDENT', pw);
   let mktStudent = await prisma.student.findUnique({ where: { userId: mktStudentUser.id } });
   if (!mktStudent) {
     mktStudent = await prisma.student.create({
@@ -965,14 +990,15 @@ async function main() {
     });
   }
   console.log('  ✓ Marketing dept, BSMKT program, 38 courses, 2 instructors, 1 student');
-  console.log('    Student: amira.hassan@atlas.edu.et / Test123!');
+  console.log('    Student: amira.hassan@atlas.edu.et');
 
   // ══════════════════════════════════════════════════════════════
   // ✅ SUMMARY
   // ══════════════════════════════════════════════════════════════
   console.log('\n✅ Seed completed successfully!');
   console.log('═════════════════════════════════════════════════════════');
-  console.log('  All passwords: Test123!');
+  console.log('  Demo passwords come from SEED_DEMO_PASSWORD (never printed).');
+  console.log('  Accounts that already existed were left unchanged.');
   console.log('─────────────────────────────────────────────────────────');
   console.log('  SYSTEM');
   console.log('    Admin:       admin@atlas.edu');

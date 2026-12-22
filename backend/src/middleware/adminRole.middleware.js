@@ -2,7 +2,8 @@ const RANK = { REGISTRAR_ADMIN: 1, STAFF: 2, SUPER_ADMIN: 3 };
 
 /**
  * Require minimum admin sub-role (for users with role ADMIN).
- * Defaults missing adminRole to SUPER_ADMIN (backward compatible).
+ * Fails closed: an ADMIN without an explicit, recognized adminRole is
+ * denied (previously a missing role silently defaulted to SUPER_ADMIN).
  */
 function requireAdminRole(minRole) {
   return (req, res, next) => {
@@ -12,7 +13,7 @@ function requireAdminRole(minRole) {
     if (req.user.role !== 'ADMIN') {
       return next();
     }
-    const effective = req.user.adminRole || 'SUPER_ADMIN';
+    const effective = req.user.adminRole;
     const need = RANK[minRole];
     const have = RANK[effective];
     if (have === undefined || need === undefined || have < need) {

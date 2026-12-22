@@ -1,6 +1,11 @@
 const prisma = require('../services/prisma');
 const crypto = require('crypto');
 const { getGeneralStudiesDepartment } = require('./adminAcademic.controller');
+const {
+  PUBLIC_USER_SELECT,
+  DIRECTORY_USER_SELECT,
+  sanitizeUserGraph,
+} = require('../utils/safeUser');
 
 const makeProgramCodeBase = (departmentCode, programName) => {
   const dept = String(departmentCode || 'GEN').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'GEN';
@@ -131,12 +136,21 @@ const getDepartmentById = async (req, res) => {
       where: { id: req.params.id },
       include: {
         programs: true,
-        instructors: { include: { user: true } },
+        instructors: {
+          select: {
+            id: true,
+            employeeId: true,
+            title: true,
+            specialization: true,
+            highestDegree: true,
+            user: { select: PUBLIC_USER_SELECT },
+          },
+        },
         courses: true,
       },
     });
     if (!department) return res.status(404).json({ success: false, message: 'Not found' });
-    res.status(200).json({ success: true, data: department });
+    res.status(200).json({ success: true, data: sanitizeUserGraph(department) });
   } catch (error) {
     console.error('Get department error:', error.message);
     res.status(500).json({ success: false, message: error.message });
@@ -257,9 +271,13 @@ const createStudentProfile = async (req, res) => {
         currentSemester: currentSemester || 'FALL',
         updatedAt: new Date(),
       },
-      include: { user: true, program: true, department: true },
+      include: {
+        user: { select: DIRECTORY_USER_SELECT },
+        program: true,
+        department: true,
+      },
     });
-    res.status(201).json({ success: true, data: student });
+    res.status(201).json({ success: true, data: sanitizeUserGraph(student) });
   } catch (error) {
     console.error('Create student error:', error.message);
     res.status(500).json({ success: false, message: error.message });
@@ -268,12 +286,28 @@ const createStudentProfile = async (req, res) => {
 
 const getStudentProfile = async (req, res) => {
   try {
+    if (!req.user || !['ADMIN', 'REGISTRAR', 'STUDENT'].includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: 'Insufficient permissions' });
+    }
+
     const student = await prisma.student.findUnique({
       where: { id: req.params.id },
-      include: { user: true, program: true, department: true, enrollment: { include: { course: true } } },
+      include: {
+        user: { select: DIRECTORY_USER_SELECT },
+        program: true,
+        department: true,
+        enrollment: { include: { course: true } },
+      },
     });
     if (!student) return res.status(404).json({ success: false, message: 'Not found' });
-    res.status(200).json({ success: true, data: student });
+
+    // Students may only read their own profile. Registrar and admin staff may
+    // read any student profile, but never credential material.
+    if (req.user.role === 'STUDENT' && student.userId !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Insufficient permissions' });
+    }
+
+    res.status(200).json({ success: true, data: sanitizeUserGraph(student) });
   } catch (error) {
     console.error('Get student error:', error.message);
     res.status(500).json({ success: false, message: error.message });
@@ -297,7 +331,7 @@ const getStudents = async (req, res) => {
     const students = await prisma.student.findMany({
       where,
       include: {
-        user: { select: { name: true, institutionalEmail: true } },
+        user: { select: DIRECTORY_USER_SELECT },
         program: { select: { name: true, code: true } },
         department: { select: { name: true } },
         enrollment: { where: { status: 'ENROLLED' } },
@@ -312,7 +346,7 @@ const getStudents = async (req, res) => {
       enrollmentCount: s.enrollment?.length || 0,
     }));
 
-    res.status(200).json({ success: true, data });
+    res.status(200).json({ success: true, data: sanitizeUserGraph(data) });
   } catch (error) {
     console.error('Get students error:', error);
     res.status(500).json({ success: false, message: error.message });
@@ -337,9 +371,12 @@ const createInstructorProfile = async (req, res) => {
         highestDegree,
         updatedAt: new Date(),
       },
-      include: { user: true, department: true },
+      include: {
+        user: { select: DIRECTORY_USER_SELECT },
+        department: true,
+      },
     });
-    res.status(201).json({ success: true, data: instructor });
+    res.status(201).json({ success: true, data: sanitizeUserGraph(instructor) });
   } catch (error) {
     console.error('Create instructor error:', error.message);
     res.status(500).json({ success: false, message: error.message });
@@ -348,7 +385,7 @@ const createInstructorProfile = async (req, res) => {
   try {
     const instructors = await prisma.instructor.findMany({
       include: {
-        user: { select: { name: true, institutionalEmail: true } },
+        user: { select: DIRECTORY_USER_SELECT },
         department: { select: { name: true } },
       },
       orderBy: { user: { name: 'asc' } },
@@ -363,7 +400,7 @@ const createInstructorProfile = async (req, res) => {
       department: i.department,
     }));
 
-    res.status(200).json({ success: true, data });
+    res.status(200).json({ success: true, data: sanitizeUserGraph(data) });
   } catch (error) {
     console.error('Get instructors error:', error);
     res.status(500).json({ success: false, message: error.message });
@@ -372,6 +409,14 @@ const createInstructorProfile = async (req, res) => {
 
 const getInstructorSchedule = async (req, res) => {
   try {
+    // Instructors may only view their own schedule; staff may view any.
+    if (req.user.role === 'INSTRUCTOR') {
+      const instructor = await prisma.instructor.findUnique({ where: { userId: req.user.id } });
+      if (!instructor || instructor.id !== req.params.id) {
+        return res.status(403).json({ success: false, message: 'Not authorized for this instructor' });
+      }
+    }
+
     const courses = await prisma.course.findMany({
       where: { instructorId: req.params.id },
       include: { academicSemester: true, department: true },

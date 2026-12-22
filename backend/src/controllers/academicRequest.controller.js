@@ -2,6 +2,10 @@ const asyncHandler = require('../utils/asyncHandler');
 const transferService = require('../services/transfer.service');
 const withdrawalService = require('../services/withdrawal.service');
 const readmissionService = require('../services/readmission.service');
+const {
+  DOCUMENT_CATEGORIES,
+  registerDocument,
+} = require('../services/documentAsset.service');
 
 // ── Student: department transfer ────────────────────────────────────────────
 const submitTransfer = asyncHandler(async (req, res) => {
@@ -42,10 +46,29 @@ const submitWithdrawal = asyncHandler(async (req, res) => {
     userId: req.user.id,
     type: req.body?.type,
     reason: req.body?.reason,
-    supportingDocumentUrl: uploadedUrl || req.body?.supportingDocumentUrl,
+    // Only a file uploaded in this request may be attached. A client-supplied
+    // URL could otherwise claim another student's document.
+    supportingDocumentUrl: uploadedUrl,
     effectiveDate: req.body?.effectiveDate,
     expectedReturnDate: req.body?.expectedReturnDate,
   });
+  if (uploadedUrl && data?.id) {
+    try {
+      await registerDocument({
+        storagePath: uploadedUrl,
+        category: DOCUMENT_CATEGORIES.WITHDRAWAL_DOCUMENT,
+        ownerUserId: req.user.id,
+        studentId: data.studentId,
+        entityType: 'WithdrawalRequest',
+        entityId: data.id,
+        uploadedBy: req.user.id,
+        mimeType: req.file?.mimetype,
+        sizeBytes: req.file?.size,
+      });
+    } catch (documentError) {
+      console.error('Withdrawal document registration failed:', documentError.message);
+    }
+  }
   res.status(201).json({ success: true, data });
 });
 

@@ -89,13 +89,14 @@ export default function ArifPaymentPage() {
     if (pollingRef.current) clearInterval(pollingRef.current);
     pollingRef.current = setInterval(async () => {
       try {
-        const res = await api.get(`/pay/status/${paymentData.reference}`);
+        const res = await api.get(`/payments/provider/status/${paymentData.reference}`);
         const currentStatus = res.data?.data?.status;
+        const workflowState = res.data?.data?.workflowState;
 
         if (!currentStatus) return;
-        setStatus(currentStatus);
+        setStatus(workflowState || currentStatus);
 
-        if (currentStatus === 'SUCCESS') {
+        if (workflowState === 'VERIFIED' || currentStatus === 'SUCCESS' || currentStatus === 'SUCCESSFUL') {
           toast.success('Payment Successful');
           setScreen('success');
         }
@@ -127,7 +128,7 @@ export default function ArifPaymentPage() {
     
     setLoading(true);
     try {
-      const res = await api.post('/pay/initiate', {
+      const res = await api.post('/payments/provider/initiate', {
         amount,
         phoneNumber: normalizedPhone,
         provider

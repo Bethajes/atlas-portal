@@ -1,5 +1,28 @@
 const prisma = require('../services/prisma');
 const crypto = require('crypto');
+const {
+  instructorTeachesCourse,
+  studentEnrolledInCourse,
+} = require('../services/authorization.service');
+
+/**
+ * Instructors may only manage assignments for courses they teach
+ * (Course.instructorId or a taught section). ADMIN is unrestricted.
+ * Sends 404 (unknown course) / 403 (not the course instructor) and
+ * returns false when the request must stop.
+ */
+async function assertInstructorOwnsCourse(req, res, courseId) {
+  const { allowed, course } = await instructorTeachesCourse(req.user.id, courseId);
+  if (!course) {
+    res.status(404).json({ success: false, message: 'Course not found' });
+    return false;
+  }
+  if (!allowed) {
+    res.status(403).json({ success: false, message: 'Not authorized for this course' });
+    return false;
+  }
+  return true;
+}
 
 // ─── CREATE ASSIGNMENT ───────────────────────────────────────
 const createAssignment = async (req, res) => {
@@ -13,9 +36,13 @@ const createAssignment = async (req, res) => {
       });
     }
 
-    const course = await prisma.course.findUnique({ where: { id: courseId } });
-    if (!course) {
-      return res.status(404).json({ success: false, message: 'Course not found' });
+    if (req.user.role === 'INSTRUCTOR') {
+      if (!(await assertInstructorOwnsCourse(req, res, courseId))) return;
+    } else {
+      const course = await prisma.course.findUnique({ where: { id: courseId } });
+      if (!course) {
+        return res.status(404).json({ success: false, message: 'Course not found' });
+      }
     }
 
     const assignment = await prisma.assignment.create({
@@ -46,6 +73,10 @@ const createAssignment = async (req, res) => {
 const getCourseAssignments = async (req, res) => {
   try {
     const { courseId } = req.params;
+
+    if (req.user.role === 'INSTRUCTOR') {
+      if (!(await assertInstructorOwnsCourse(req, res, courseId))) return;
+    }
 
     const assignments = await prisma.assignment.findMany({
       where: { courseId },
@@ -167,6 +198,15 @@ const submitAssignment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Assignment not found' });
     }
 
+    // Students may only submit to assignments of courses they are enrolled in.
+    const { allowed: enrolled } = await studentEnrolledInCourse(req.user.id, assignment.courseId);
+    if (!enrolled) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not enrolled in this course',
+      });
+    }
+
     const existing = await prisma.submission.findUnique({
       where: {
         assignmentId_studentId: {
@@ -220,17 +260,25 @@ const getSubmissions = async (req, res) => {
   try {
     const { assignmentId } = req.params;
 
+    const assignment = await prisma.assignment.findUnique({
+      where: { id: assignmentId },
+      select: { title: true, totalPoints: true, dueDate: true, courseId: true },
+    });
+
+    if (!assignment) {
+      return res.status(404).json({ success: false, message: 'Assignment not found' });
+    }
+
+    if (req.user.role === 'INSTRUCTOR') {
+      if (!(await assertInstructorOwnsCourse(req, res, assignment.courseId))) return;
+    }
+
     const submissions = await prisma.submission.findMany({
       where: { assignmentId },
       include: {
         User: { select: { name: true, institutionalEmail: true } },
       },
       orderBy: { submittedAt: 'asc' },
-    });
-
-    const assignment = await prisma.assignment.findUnique({
-      where: { id: assignmentId },
-      select: { title: true, totalPoints: true, dueDate: true },
     });
 
     const formatted = submissions.map((s) => ({
@@ -269,11 +317,15 @@ const gradeSubmission = async (req, res) => {
 
     const submission = await prisma.submission.findUnique({
       where: { id: submissionId },
-      include: { Assignment: { select: { totalPoints: true } } },
+      include: { Assignment: { select: { totalPoints: true, courseId: true } } },
     });
 
     if (!submission) {
       return res.status(404).json({ success: false, message: 'Submission not found' });
+    }
+
+    if (req.user.role === 'INSTRUCTOR') {
+      if (!(await assertInstructorOwnsCourse(req, res, submission.Assignment.courseId))) return;
     }
 
     if (grade < 0 || grade > submission.Assignment.totalPoints) {
@@ -283,13 +335,37 @@ const gradeSubmission = async (req, res) => {
       });
     }
 
-    const updated = await prisma.submission.update({
-      where: { id: submissionId },
-      data: {
-        grade,
-        feedback: feedback || null,
-        gradedAt: new Date(),
-      },
+    const previousGrade = submission.grade ?? null;
+    const previousFeedback = submission.feedback ?? null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const graded = await tx.submission.update({
+        where: { id: submissionId },
+        data: {
+          grade,
+          feedback: feedback || null,
+          gradedAt: new Date(),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          id: crypto.randomUUID(),
+          userId: req.user.id,
+          action: 'GRADE_ASSIGNMENT_SUBMISSION',
+          resource: 'Submission',
+          details: {
+            submissionId,
+            assignmentId: submission.assignmentId,
+            courseId: submission.Assignment.courseId,
+            studentId: submission.studentId,
+            oldGrade: previousGrade,
+            oldFeedback: previousFeedback,
+            newGrade: grade,
+            newFeedback: feedback || null,
+          },
+        },
+      });
+      return graded;
     });
 
     return res.status(200).json({

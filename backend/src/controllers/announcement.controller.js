@@ -73,6 +73,29 @@ const createAnnouncement = async (req, res) => {
   try {
     const { title, content, courseId, isGlobal, targetRole } = req.body;
 
+    if (!String(title ?? '').trim() || !String(content ?? '').trim()) {
+      return res.status(400).json({ success: false, message: 'title and content are required' });
+    }
+
+    // Instructor scope (F-15): own-course announcements only; institution-wide
+    // (global) announcements are reserved for ADMIN/REGISTRAR.
+    if (req.user.role === 'INSTRUCTOR') {
+      if (isGlobal) {
+        return res.status(403).json({ success: false, message: 'Instructors cannot post global announcements' });
+      }
+      if (!courseId) {
+        return res.status(400).json({ success: false, message: 'courseId is required for instructor announcements' });
+      }
+      const { instructorTeachesCourse } = require('../services/authorization.service');
+      const { allowed, course } = await instructorTeachesCourse(req.user.id, courseId);
+      if (!course) {
+        return res.status(404).json({ success: false, message: 'Course not found' });
+      }
+      if (!allowed) {
+        return res.status(403).json({ success: false, message: 'Not authorized for this course' });
+      }
+    }
+
     const announcement = await prisma.announcement.create({
       data: {
         id: require('crypto').randomUUID(),

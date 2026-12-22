@@ -162,7 +162,7 @@ export default function StudentProfileModal({ studentData, onClose, attendancePe
             </div>
 
             {/* Risk Indicators */}
-            {(student?.cumulativeGPA < 2.0 || (attendancePercent != null && attendancePercent < 75) || !student?.latestPayment?.isPaid) && (
+            {(student?.cumulativeGPA < 2.0 || (attendancePercent != null && attendancePercent < 75) || (student?.latestPayment && !student.latestPayment.isPaid)) && (
               <div>
                 <h4 className="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
                   <Award className="w-4 h-4 text-red-600" />
@@ -181,7 +181,7 @@ export default function StudentProfileModal({ studentData, onClose, attendancePe
                       <p className="text-sm text-amber-700 font-semibold">Low Attendance (below 75%)</p>
                     </div>
                   )}
-                  {!student?.latestPayment?.isPaid && (
+                  {student?.latestPayment && !student.latestPayment.isPaid && (
                     <div className="flex items-center gap-2">
                       <div className="w-2 h-2 bg-amber-500 rounded-full" />
                       <p className="text-sm text-amber-700 font-semibold">Unpaid Fees</p>

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-import { authenticatedFileUrl as fileUrl } from '../utils/authenticatedFile';
-import downloadDocument, { readErrorMessage } from '../utils/downloadDocument';
+import AuthenticatedImage from '../components/AuthenticatedImage';
+import downloadDocument, { downloadUploadDocument, readErrorMessage } from '../utils/downloadDocument';
 import { 
   Users, 
   CheckCircle, 
@@ -12,7 +12,6 @@ import {
   Search, 
   Filter, 
   FileText, 
-  ExternalLink,
   ChevronLeft,
   Calendar,
   Mail,
@@ -58,6 +57,14 @@ const RegistrarAdmissions = () => {
   const showMessage = (type, text) => {
     setMessage({ type, text });
     setTimeout(() => setMessage({ type: '', text: '' }), 5000);
+  };
+
+  const handleDownloadAttachment = async (url, filename) => {
+    try {
+      await downloadUploadDocument(url, filename);
+    } catch (error) {
+      showMessage('error', await readErrorMessage(error));
+    }
   };
 
   const handleProcess = async (id, status) => {
@@ -259,7 +266,12 @@ const RegistrarAdmissions = () => {
                     <div className="flex items-center gap-6">
                       <div className="w-20 h-20 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center overflow-hidden border-2 border-white/30 shadow-xl">
                         {selectedApp.documents?.photoUrl ? (
-                          <img src={fileUrl(selectedApp.documents.photoUrl)} alt="photo" className="w-full h-full object-cover" />
+                          <AuthenticatedImage
+                            src={selectedApp.documents.photoUrl}
+                            alt="Applicant photo"
+                            className="w-full h-full object-cover"
+                            fallback={<Users className="w-10 h-10 text-white/50" />}
+                          />
                         ) : (
                           <Users className="w-10 h-10 text-white/50" />
                         )}
@@ -373,11 +385,13 @@ const RegistrarAdmissions = () => {
                         <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mb-4">Attached Documents</h4>
                         <div className="space-y-3">
                           {selectedApp.documents?.transcriptUrl && (
-                            <a 
-                              href={fileUrl(selectedApp.documents.transcriptUrl)} 
-                              target="_blank" 
-                              rel="noreferrer"
-                              className="flex items-center justify-between p-4 rounded-2xl border border-gray-100 hover:border-brand-200 hover:bg-brand-50/30 transition group"
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadAttachment(
+                                selectedApp.documents.transcriptUrl,
+                                `transcript-${selectedApp.applicationNumber}.pdf`,
+                              )}
+                              className="w-full flex items-center justify-between p-4 rounded-2xl border border-gray-100 hover:border-brand-200 hover:bg-brand-50/30 transition group text-left"
                             >
                               <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600">
@@ -388,15 +402,17 @@ const RegistrarAdmissions = () => {
                                   <p className="text-[10px] text-gray-400 uppercase font-bold">PDF Document</p>
                                 </div>
                               </div>
-                              <ExternalLink className="w-4 h-4 text-gray-300 group-hover:text-brand-600" />
-                            </a>
+                              <Download className="w-4 h-4 text-gray-300 group-hover:text-brand-600" />
+                            </button>
                           )}
                           {selectedApp.documents?.idDocumentUrl && (
-                            <a 
-                              href={fileUrl(selectedApp.documents.idDocumentUrl)} 
-                              target="_blank" 
-                              rel="noreferrer"
-                              className="flex items-center justify-between p-4 rounded-2xl border border-gray-100 hover:border-brand-200 hover:bg-brand-50/30 transition group"
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadAttachment(
+                                selectedApp.documents.idDocumentUrl,
+                                `id-document-${selectedApp.applicationNumber}.pdf`,
+                              )}
+                              className="w-full flex items-center justify-between p-4 rounded-2xl border border-gray-100 hover:border-brand-200 hover:bg-brand-50/30 transition group text-left"
                             >
                               <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600">
@@ -407,8 +423,8 @@ const RegistrarAdmissions = () => {
                                   <p className="text-[10px] text-gray-400 uppercase font-bold">Document Proof</p>
                                 </div>
                               </div>
-                              <ExternalLink className="w-4 h-4 text-gray-300 group-hover:text-brand-600" />
-                            </a>
+                              <Download className="w-4 h-4 text-gray-300 group-hover:text-brand-600" />
+                            </button>
                           )}
                         </div>
                       </div>

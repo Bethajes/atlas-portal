@@ -1,58 +1,62 @@
+const crypto = require('crypto');
 const awashService = require('./providers/awashService');
 const prisma = require('./prisma');
+const {
+  PAYMENT_CURRENCY,
+  MONEY_EPSILON,
+  isSettledPaymentStatus,
+  roundMoney,
+} = require('./finance.constants');
 
 /**
- * PaymentService provides an abstraction layer over different payment providers.
+ * PaymentService is the legacy provider-intent abstraction used by the
+ * ArifPay/Awash checkout page. It only manages provider payment intents that
+ * are not linked to an invoice. Invoice settlement always goes through
+ * paymentSettlement.service / paymentProvider.service.
  */
 class PaymentService {
   constructor() {
     this.providers = {
       AWASH: awashService,
-      // Future providers can be added here
-      // TELEBIRR: telebirrService,
-      // CBE: cbeService,
     };
   }
 
-  /**
-   * Initiates a payment process
-   * @param {Object} data - { studentId, amount, phoneNumber, provider }
-   */
   async initiate(data) {
     const { studentId, amount, phoneNumber, provider } = data;
-    
-    const providerService = this.providers[provider];
+    const normalizedProvider = String(provider || '').toUpperCase();
+    const providerService = this.providers[normalizedProvider];
     if (!providerService) {
       throw new Error(`Unsupported payment provider: ${provider}`);
     }
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw new Error('Payment amount must be positive');
+    }
 
-    // 1. Generate reference: ATLAS-{provider}-{studentId}-{timestamp}
     const timestamp = Date.now();
-    const reference = `ATLAS-${provider}-${studentId}-${timestamp}`;
+    const reference = `ATLAS-${normalizedProvider}-${studentId}-${timestamp}`;
 
-    // 2. Save payment as PENDING
     const payment = await prisma.payment.create({
       data: {
         studentId,
-        amount: parseFloat(amount),
+        amount: roundMoney(numericAmount),
+        currency: PAYMENT_CURRENCY,
         phoneNumber,
-        provider,
+        provider: normalizedProvider,
         reference,
         status: 'PENDING',
-        expiresAt: new Date(timestamp + 30 * 60 * 1000), // 30 minutes expiration
+        expiresAt: new Date(timestamp + 30 * 60 * 1000),
       },
     });
 
     try {
-      // 3. Call provider-specific service
       const result = await providerService.initiatePayment({
-        amount,
+        amount: numericAmount,
         phoneNumber,
         reference,
         studentId,
       });
 
-      // 4. Update payment with external reference from provider
       return await prisma.payment.update({
         where: { id: payment.id },
         data: {
@@ -62,137 +66,198 @@ class PaymentService {
       });
     } catch (error) {
       console.error(`Payment initiation failed for ${reference}:`, error.message);
-      
-      // Update status to FAILED if initiation fails
       await prisma.payment.update({
         where: { id: payment.id },
-        data: { 
+        data: {
           status: 'FAILED',
-          notes: error.message 
+          notes: error.message,
         },
       });
-      
       throw error;
     }
   }
 
-  /**
-   * Gets the current status of a payment and verifies with provider if needed
-   * @param {string} reference 
-   */
   async getStatus(reference) {
-    const payment = await prisma.payment.findUnique({
-      where: { reference },
-    });
-
+    const payment = await prisma.payment.findUnique({ where: { reference } });
     if (!payment) {
       throw new Error('Payment record not found');
     }
 
-    // If already successful or failed, return as is
-    if (payment.status === 'SUCCESS' || payment.status === 'FAILED') {
-      return payment;
-    }
+    if (isSettledPaymentStatus(payment.status)) return payment;
+    if (payment.status === 'FAILED') return payment;
 
-    // Check for expiration
     if (payment.expiresAt && new Date() > payment.expiresAt) {
-      return await prisma.payment.update({
+      return prisma.payment.update({
         where: { id: payment.id },
         data: { status: 'EXPIRED' },
       });
     }
 
-    // If in PROCESSING state, try to verify with provider
     if (payment.status === 'PROCESSING' && payment.externalId) {
-      const providerService = this.providers[payment.provider];
-      const verification = await providerService.verifyTransaction(payment.externalId);
+      const providerService = this.providers[String(payment.provider || '').toUpperCase()];
+      if (!providerService) throw new Error('Unsupported payment provider');
 
-      if (verification.success) {
-        return await prisma.payment.update({
-          where: { id: payment.id },
-          data: {
-            status: 'SUCCESS',
-            paidAt: new Date(),
-          },
+      const verification = await providerService.verifyTransaction(payment.externalId);
+      if (verification?.success) {
+        if (
+          verification.amount !== undefined &&
+          Math.abs(roundMoney(verification.amount) - roundMoney(payment.amount)) > MONEY_EPSILON
+        ) {
+          throw new Error('Provider amount does not match the payment intent');
+        }
+        if (
+          verification.reference &&
+          ![
+            payment.reference,
+            payment.referenceNumber,
+            payment.externalId,
+          ].filter(Boolean).includes(String(verification.reference))
+        ) {
+          throw new Error('Provider reference does not match the payment intent');
+        }
+        if (
+          verification.currency &&
+          String(verification.currency).toUpperCase() !== PAYMENT_CURRENCY
+        ) {
+          throw new Error('Provider currency does not match the payment intent');
+        }
+
+        // Conditional transition only: a concurrent lookup/webhook that
+        // already settled this intent wins; never double-record the event.
+        const now = new Date();
+        const settled = await prisma.$transaction(async (tx) => {
+          const updated = await tx.payment.updateMany({
+            where: { id: payment.id, status: { in: ['PENDING', 'PROCESSING'] } },
+            data: {
+              status: 'SUCCESSFUL',
+              paidAt: now,
+              paymentDate: now,
+              verifiedAt: now,
+              verificationMethod: 'BANK_API',
+              currency: payment.currency || PAYMENT_CURRENCY,
+              updatedAt: now,
+            },
+          });
+          if (updated.count !== 1) {
+            return tx.payment.findUnique({ where: { id: payment.id } });
+          }
+          await tx.paymentEvent.create({
+            data: {
+              provider: String(payment.provider || 'AWASH').toUpperCase(),
+              eventId: `status-${payment.id}-${now.getTime()}`,
+              eventType: 'PROVIDER_STATUS_LOOKUP',
+              transactionRef: payment.externalId,
+              paymentId: payment.id,
+              status: 'PROCESSED',
+              amount: payment.amount,
+              currency: payment.currency || PAYMENT_CURRENCY,
+              message: 'Verified through provider status lookup',
+              processedAt: now,
+            },
+          });
+          return tx.payment.findUnique({ where: { id: payment.id } });
         });
+
+        return settled;
       }
     }
 
     return payment;
   }
 
-  /**
-   * Handles webhook updates from providers
-   * @param {string} provider 
-   * @param {Object} payload 
-   * @param {string} signature 
-   */
-  async handleWebhook(provider, payload, signature) {
-    const providerService = this.providers[provider];
+  async handleWebhook(provider, payload, signature, rawBody) {
+    const providerName = String(provider || '').toUpperCase();
+    const providerService = this.providers[providerName];
     if (!providerService) {
       throw new Error(`Unsupported provider for webhook: ${provider}`);
     }
 
-    // 1. Verify signature
-    const isValid = providerService.verifyWebhookSignature(payload, signature);
+    const isValid = providerService.verifyWebhookSignature(payload, signature, rawBody);
     if (!isValid) {
       throw new Error('Invalid webhook signature');
     }
 
-    // 2. Extract transaction details (Implementation depends on provider payload)
-    // For ArifPay/Awash example:
-    const { reference, externalId, status } = this.extractDetailsFromPayload(provider, payload);
-
-    // 3. Find payment record
+    const { reference, externalId } = this.extractDetailsFromPayload(providerName, payload);
     const payment = await prisma.payment.findFirst({
-      where: { 
+      where: {
         OR: [
-          { reference: reference },
-          { externalId: externalId }
-        ]
+          ...(reference ? [{ reference: String(reference) }] : []),
+          ...(externalId ? [{ externalId: String(externalId) }] : []),
+        ],
       },
     });
+    if (!payment) throw new Error('Payment not found for webhook');
+    if (isSettledPaymentStatus(payment.status)) return payment;
 
-    if (!payment) {
-      throw new Error('Payment not found for webhook');
+    // Never trust the webhook status; ask the provider directly.
+    const verification = await providerService.verifyTransaction(
+      externalId || payment.externalId
+    );
+    if (!verification?.success) return payment;
+    if (
+      verification.amount !== undefined &&
+      Math.abs(roundMoney(verification.amount) - roundMoney(payment.amount)) > MONEY_EPSILON
+    ) {
+      throw new Error('Provider amount does not match the payment');
+    }
+    if (
+      verification.reference &&
+      ![
+        payment.reference,
+        payment.referenceNumber,
+        payment.externalId,
+      ].filter(Boolean).includes(String(verification.reference))
+    ) {
+      throw new Error('Provider reference does not match the payment');
+    }
+    if (
+      verification.currency &&
+      String(verification.currency).toUpperCase() !== PAYMENT_CURRENCY
+    ) {
+      throw new Error('Provider currency does not match the payment');
     }
 
-    // 4. Idempotency: Don't re-process successful payments
-    if (payment.status === 'SUCCESS') {
-      return payment;
-    }
-
-    // 5. Verify with Provider API (Never trust webhook alone)
-    const verification = await providerService.verifyTransaction(externalId || payment.externalId);
-
-    if (verification.success) {
-      return await prisma.payment.update({
-        where: { id: payment.id },
+    const now = new Date();
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.payment.updateMany({
+        where: { id: payment.id, status: { in: ['PENDING', 'PROCESSING'] } },
         data: {
-          status: 'SUCCESS',
-          paidAt: new Date(),
-          externalId: externalId || payment.externalId, // ensure we have it
+          status: 'SUCCESSFUL',
+          paidAt: now,
+          paymentDate: now,
+          verifiedAt: now,
+          verificationMethod: 'BANK_API',
+          externalId: externalId || payment.externalId,
+          currency: payment.currency || PAYMENT_CURRENCY,
         },
       });
-    } else if (status === 'FAILED') {
-      return await prisma.payment.update({
-        where: { id: payment.id },
-        data: { status: 'FAILED' },
-      });
-    }
-
-    return payment;
+      if (updated.count === 1) {
+        await tx.paymentEvent.create({
+          data: {
+            provider: providerName,
+            eventId: `webhook-${crypto.randomUUID()}`,
+            eventType: 'PROVIDER_WEBHOOK',
+            transactionRef: externalId || payment.externalId,
+            paymentId: payment.id,
+            status: 'PROCESSED',
+            amount: payment.amount,
+            currency: payment.currency || PAYMENT_CURRENCY,
+            processedAt: now,
+          },
+        });
+      }
+      return tx.payment.findUnique({ where: { id: payment.id } });
+    });
   }
 
-  /**
-   * Helper to normalize payload data across providers
-   */
   extractDetailsFromPayload(provider, payload) {
     if (provider === 'AWASH') {
       return {
         reference: payload.reference || payload.data?.reference,
-        externalId: payload.transactionId || payload.data?.transactionId || payload.data?.id,
-        status: payload.status || payload.data?.status,
+        externalId:
+          payload.transactionId ||
+          payload.data?.transactionId ||
+          payload.data?.id,
       };
     }
     return {};
