@@ -84,7 +84,7 @@ const getReportSummary = asyncHandler(async (req, res) => {
 
   const [paidAgg, dueAgg] = await Promise.all([
     safe('finance.invoiceAggregate', () => prisma.invoice.aggregate({ _sum: { paidAmount: true, totalAmount: true, dueAmount: true } }), { _sum: {} }),
-    safe('finance.paymentAggregate', () => prisma.payment.aggregate({ where: { status: 'APPROVED' }, _sum: { amount: true }, _count: true }), { _sum: {}, _count: 0 }),
+    safe('finance.paymentAggregate', () => prisma.payment.aggregate({ where: { status: { in: ['APPROVED', 'SUCCESSFUL', 'SUCCESS'] } }, _sum: { amount: true }, _count: true }), { _sum: {}, _count: 0 }),
   ]);
 
   // Finance aggregates are stripped unless the actor holds finance.view.

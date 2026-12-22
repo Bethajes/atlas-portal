@@ -62,16 +62,6 @@ const GRADE_COLOR = (g) => {
   return 'bg-red-100 text-red-700';
 };
 
-// ─── Mini bar chart (pure CSS) ────────────────────────────────
-const MiniBar = ({ value, max, color = 'bg-indigo-500' }) => (
-  <div className="flex items-end gap-0.5 h-8">
-    {[...Array(7)].map((_, i) => {
-      const h = Math.max(15, Math.round((value / max) * 100 * (0.4 + Math.random() * 0.6)));
-      return <div key={i} className={`w-2 rounded-sm ${color} opacity-${60 + i * 5}`} style={{ height: `${Math.min(h, 100)}%` }} />;
-    })}
-  </div>
-);
-
 // ─── Status badge ─────────────────────────────────────────────
 const StatusBadge = ({ status }) => {
   const map = {
@@ -782,9 +772,6 @@ export default function InstructorDashboard() {
                   </div>
                   <h3 className="text-base font-bold text-gray-800 mb-1">No Courses Assigned</h3>
                   <p className="text-sm text-gray-400 max-w-xs mx-auto mb-4">You have no courses assigned this semester. Contact your department head to request course assignments.</p>
-                  <button className="inline-flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700 transition">
-                    <Plus className="w-4 h-4" /> Request Course Assignment
-                  </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

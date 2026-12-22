@@ -401,7 +401,7 @@ const uploadReceiptAndSubmit = asyncHandler(async (req, res) => {
           id: crypto.randomUUID(),
           studentId: registration.studentId,
           invoiceId: invoice.id,
-          amount: invoice.totalAmount,
+          amount: invoice.dueAmount,
           reference,
           referenceNumber: reference,
           status: 'PENDING',

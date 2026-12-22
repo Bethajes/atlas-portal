@@ -21,6 +21,8 @@ const { serveDocumentAsset } = require('./src/middleware/uploads.middleware');
 
 const app = express();
 app.disable('x-powered-by');
+// Safety net: a password hash must never leave the API, whatever a query includes.
+app.set('json replacer', (key, value) => (key === 'password' ? undefined : value));
 if (IS_SECURE_ENV) {
   app.set('trust proxy', 1);
 }

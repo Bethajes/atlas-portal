@@ -3,12 +3,19 @@ const { hashPassword, comparePassword } = require('../utils/hash');
 const { 
   generateAccessToken, 
   generateRefreshToken, 
-  verifyRefreshToken 
+  verifyRefreshToken,
+  passwordVersion,
 } = require('../utils/jwt');
 
 const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../services/email.service');
 const { sanitizeUserGraph } = require('../utils/safeUser');
+const { validatePasswordStrength } = require('../utils/passwordPolicy');
+
+const passwordPolicyError = (password) => {
+  const { valid, issues } = validatePasswordStrength(password);
+  return valid ? null : `Password must meet the security policy: ${issues.join('; ')}`;
+};
 
 // The portal has used more than one institutional domain over time. Accept
 // either domain (and legacy mixed-case addresses) so existing accounts keep
@@ -126,7 +133,7 @@ const login = async (req, res) => {
     const adminRole = user.adminRole ?? null;
     const registrarRole = user.role === 'REGISTRAR' ? (user.registrarRole || 'SENIOR_REGISTRAR') : null;
     const accessToken = generateAccessToken(user.id, user.role, adminRole, registrarRole);
-    const refreshToken = generateRefreshToken(user.id);
+    const refreshToken = generateRefreshToken(user.id, user.password);
 
     console.log('✅ LOGIN SUCCESS:', user.institutionalEmail);
 
@@ -246,13 +253,21 @@ const refreshToken = async (req, res) => {
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { id: true, role: true, adminRole: true, registrarRole: true },
+      select: { id: true, role: true, adminRole: true, registrarRole: true, password: true },
     });
 
     if (!user) {
       return res.status(401).json({
         success: false,
         message: 'User not found',
+      });
+    }
+
+    // A password change rotates the version, invalidating older refresh tokens.
+    if (decoded.pv !== passwordVersion(user.password)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Session expired. Please sign in again.',
       });
     }
 
@@ -350,11 +365,9 @@ const resetPassword = async (req, res) => {
     const { token } = req.params;
     const { newPassword } = req.body;
 
-    if (!newPassword || newPassword.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must be at least 6 characters long',
-      });
+    const passwordError = passwordPolicyError(newPassword);
+    if (passwordError) {
+      return res.status(400).json({ success: false, message: passwordError });
     }
 
     const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
@@ -420,6 +433,17 @@ const changePassword = async (req, res) => {
       });
     }
 
+    const passwordError = passwordPolicyError(newPassword);
+    if (passwordError) {
+      return res.status(400).json({ success: false, message: passwordError });
+    }
+    if (newPassword === currentPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'New password must be different from the current password',
+      });
+    }
+
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
@@ -443,6 +467,7 @@ const changePassword = async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'Password changed successfully',
+      refreshToken: generateRefreshToken(userId, hashedPassword),
     });
   } catch (error) {
     console.error('❌ CHANGE PASSWORD ERROR:', error.message);

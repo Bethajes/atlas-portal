@@ -41,9 +41,9 @@ export default function SectionWizard({ onComplete, onCancel, initialData = {} }
     try {
       const [coursesRes, instructorsRes, semestersRes, departmentsRes] = await Promise.all([
         api.get('/courses'),
-        api.get('/instructors'),
-        api.get('/semesters'),
-        api.get('/departments'),
+        api.get('/academic/instructors'),
+        api.get('/academic/semesters'),
+        api.get('/academic/departments'),
       ]);
 
       setCourses(coursesRes.data.data || []);
