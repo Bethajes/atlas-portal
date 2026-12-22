@@ -8,8 +8,12 @@ const generateAccessToken = (id, role, adminRole = null, registrarRole = null) =
   return jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '15m' });
 };
 
-const generateRefreshToken = (id) => {
-  return jwt.sign({ id }, process.env.REFRESH_SECRET, { expiresIn: '30d' });
+// Binds a refresh token to the current password, so changing it signs out old sessions.
+const passwordVersion = (passwordHash) =>
+  crypto.createHash('sha256').update(String(passwordHash)).digest('hex').slice(0, 16);
+
+const generateRefreshToken = (id, passwordHash) => {
+  return jwt.sign({ id, pv: passwordVersion(passwordHash) }, process.env.REFRESH_SECRET, { expiresIn: '30d' });
 };
 
 const verifyAccessToken = (token) => {
@@ -31,6 +35,7 @@ const hashResetToken = (token) => {
 module.exports = {
   generateAccessToken,
   generateRefreshToken,
+  passwordVersion,
   verifyAccessToken,
   verifyRefreshToken,
   generateResetToken,

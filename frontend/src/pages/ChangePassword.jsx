@@ -25,8 +25,8 @@ export default function ChangePassword() {
       return;
     }
 
-    if (formData.newPassword.length < 6) {
-      setError('Password must be at least 6 characters long');
+    if (formData.newPassword.length < 12) {
+      setError('Password must be at least 12 characters long and include uppercase, lowercase, a number, and a symbol');
       return;
     }
 
@@ -109,7 +109,7 @@ export default function ChangePassword() {
                   value={formData.newPassword}
                   onChange={(e) => setFormData({ ...formData, newPassword: e.target.value })}
                   className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:ring-4 focus:ring-blue-50 focus:bg-white focus:border-brand-200 outline-none transition-all font-bold text-gray-900"
-                  placeholder="At least 6 characters"
+                  placeholder="At least 12 characters"
                 />
               </div>
             </div>

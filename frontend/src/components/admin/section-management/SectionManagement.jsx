@@ -45,9 +45,9 @@ export default function SectionManagement() {
     try {
       const [sectionsRes, semestersRes, departmentsRes, instructorsRes, coursesRes] = await Promise.all([
         api.get('/sections'),
-        api.get('/semesters'),
-        api.get('/departments'),
-        api.get('/instructors'),
+        api.get('/academic/semesters'),
+        api.get('/academic/departments'),
+        api.get('/academic/instructors'),
         api.get('/courses'),
       ]);
 
@@ -111,12 +111,12 @@ export default function SectionManagement() {
 
   const handleViewAnalytics = (sectionId) => {
     // This would open analytics modal or navigate to analytics page
-    toast.info('Analytics view coming soon');
+    toast('Analytics view coming soon');
   };
 
   const handleViewDetails = (sectionId) => {
     // This would open section details modal
-    toast.info('Section details view coming soon');
+    toast('Section details view coming soon');
   };
 
   const exportSections = () => {

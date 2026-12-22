@@ -198,6 +198,10 @@ const submitAssignment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Assignment not found' });
     }
 
+    if (fileUrl && !/^(https?:\/\/|\/uploads\/)/i.test(String(fileUrl).trim())) {
+      return res.status(400).json({ success: false, message: 'fileUrl must be an http(s) link or an uploaded file path' });
+    }
+
     // Students may only submit to assignments of courses they are enrolled in.
     const { allowed: enrolled } = await studentEnrolledInCourse(req.user.id, assignment.courseId);
     if (!enrolled) {
@@ -215,6 +219,10 @@ const submitAssignment = async (req, res) => {
         },
       },
     });
+
+    if (existing && existing.gradedAt) {
+      return res.status(409).json({ success: false, message: 'This submission has already been graded' });
+    }
 
     if (existing) {
       // Update existing submission
@@ -328,7 +336,8 @@ const gradeSubmission = async (req, res) => {
       if (!(await assertInstructorOwnsCourse(req, res, submission.Assignment.courseId))) return;
     }
 
-    if (grade < 0 || grade > submission.Assignment.totalPoints) {
+    const points = Number(grade);
+    if (grade === null || grade === '' || !Number.isFinite(points) || points < 0 || points > submission.Assignment.totalPoints) {
       return res.status(400).json({
         success: false,
         message: `Grade must be between 0 and ${submission.Assignment.totalPoints}`,
@@ -342,7 +351,7 @@ const gradeSubmission = async (req, res) => {
       const graded = await tx.submission.update({
         where: { id: submissionId },
         data: {
-          grade,
+          grade: points,
           feedback: feedback || null,
           gradedAt: new Date(),
         },
@@ -360,7 +369,7 @@ const gradeSubmission = async (req, res) => {
             studentId: submission.studentId,
             oldGrade: previousGrade,
             oldFeedback: previousFeedback,
-            newGrade: grade,
+            newGrade: points,
             newFeedback: feedback || null,
           },
         },

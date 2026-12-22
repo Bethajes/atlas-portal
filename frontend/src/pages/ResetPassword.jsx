@@ -14,8 +14,8 @@ const ResetPassword = () => {
     e.preventDefault();
     setError('');
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (password.length < 12) {
+      setError('Password must be at least 12 characters long and include uppercase, lowercase, a number, and a symbol');
       return;
     }
 
